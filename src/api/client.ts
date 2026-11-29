@@ -4,12 +4,17 @@ import type {
   DeviceToken,
   DeviceTokenCreated,
   ManagedUser,
+  MergeCandidate,
+  MergeQueuePage,
+  MergeRaceOut,
+  MergeSiteDetail,
   PoolDebugResult,
   PoolImportResult,
   PoolOptimizeResult,
   PoolPage,
   PoolRules,
   PoolSource,
+  SafeMergeOut,
   ScanReport,
   SessionState,
   Source,
@@ -206,4 +211,57 @@ export const api = {
       method: "DELETE",
       params: url_id === undefined ? {} : { url_id },
     }),
+
+  // -------------------------------------------------------------- 合并中心（B 端）
+  mergeQueue: (params: {
+    source_type?: SourceType;
+    q?: string;
+    only_conflicts?: boolean;
+    limit?: number;
+    offset?: number;
+  }) => request<MergeQueuePage>("/merge/queue", { params }),
+  mergeSiteDetail: (source_type: SourceType, url_id: number) =>
+    request<MergeSiteDetail>(`/merge/${source_type}/${url_id}`),
+  raceMergeSite: (
+    source_type: SourceType,
+    url_id: number,
+    payload: { keyword?: string; candidate_ids?: number[] } = {},
+  ) =>
+    request<MergeRaceOut>(`/merge/${source_type}/${url_id}/race`, {
+      method: "POST",
+      timeoutMs: 180_000,
+      ...json(payload),
+    }),
+  promoteMergeCandidate: (
+    source_type: SourceType,
+    url_id: number,
+    payload: { candidate_id: number; lock?: boolean },
+  ) =>
+    request<MergeSiteDetail>(`/merge/${source_type}/${url_id}/promote`, {
+      method: "POST",
+      ...json(payload),
+    }),
+  safeMergeSite: (
+    source_type: SourceType,
+    url_id: number,
+    payload: {
+      base_candidate_id: number;
+      donor_candidate_ids?: number[];
+      verify?: boolean;
+      keyword?: string;
+      lock?: boolean;
+    },
+  ) =>
+    request<SafeMergeOut>(`/merge/${source_type}/${url_id}/safe-merge`, {
+      method: "POST",
+      timeoutMs: 120_000,
+      ...json(payload),
+    }),
+  lockMergeSite: (source_type: SourceType, url_id: number, locked: boolean) =>
+    request<{ source_type: SourceType; url_id: number; manual_locked: boolean }>(
+      `/merge/${source_type}/${url_id}/lock`,
+      { method: "PATCH", ...json({ locked }) },
+    ),
+  rejectMergeCandidate: (candidate_id: number) =>
+    request<MergeCandidate>(`/merge/candidates/${candidate_id}/reject`, { method: "POST" }),
 };

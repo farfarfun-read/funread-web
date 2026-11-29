@@ -63,6 +63,7 @@ export interface PoolSource {
   /** 最近一次实跑成功。 */
   last_ok_at: string;
   last_error: string;
+  manual_locked?: boolean;
   source_url: string;
   domain: string;
 }
@@ -193,4 +194,109 @@ export interface DeviceToken {
 /** 签发响应（`POST /auth/tokens`），仅此一次返回明文 `token`。 */
 export interface DeviceTokenCreated extends DeviceToken {
   token: string;
+}
+
+// ---------------------------------------------------------------- 合并中心（B 端）
+
+export interface MergeQueueSummary {
+  total_sites: number;
+  conflict_sites: number;
+  pending_candidates: number;
+  locked_sites: number;
+}
+
+export interface MergeQueueItem {
+  source_type: SourceType;
+  url_id: number;
+  name: string;
+  domain: string;
+  enabled: boolean;
+  manual_locked: boolean;
+  last_ok_at: string;
+  last_test_ok: boolean | null;
+  fail_count: number;
+  candidate_count: number;
+  pending_count: number;
+  probed_ok_count: number;
+  diff_fields: string[];
+  latest_at: string;
+}
+
+export interface MergeQueuePage {
+  items: MergeQueueItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: MergeQueueSummary;
+}
+
+export interface MergeCandidate {
+  id: number;
+  source_type: SourceType;
+  url_id: number;
+  semantic_md5: string;
+  name: string;
+  origin_label: string;
+  status: "pending" | "promoted" | "merged" | "rejected" | string;
+  is_active: boolean;
+  is_complete: boolean;
+  needs_js: boolean;
+  has_explore: boolean;
+  quality_score: number;
+  probe_ok: boolean | null;
+  probe_stage: string;
+  probe_elapsed_ms: number;
+  probe_summary: string;
+  probe_error: string;
+  probed_at: string;
+  created_at: string;
+  rules: Record<string, unknown>;
+}
+
+export interface MergeSiteActive {
+  source_type: SourceType;
+  url_id: number;
+  name: string;
+  source_url: string;
+  domain: string;
+  enabled: boolean;
+  manual_locked: boolean;
+  active_md5: string;
+  last_ok_at: string;
+  last_test_ok: boolean | null;
+  fail_count: number;
+}
+
+export interface MergeSiteDetail {
+  source: MergeSiteActive;
+  diff_fields: string[];
+  candidates: MergeCandidate[];
+}
+
+export interface MergeRaceResult {
+  candidate_id: number;
+  ok: boolean;
+  stage: string;
+  stages_passed: number;
+  elapsed_ms: number;
+  summary: string;
+  error: string;
+}
+
+export interface MergeRaceOut {
+  source_type: SourceType;
+  url_id: number;
+  keyword: string;
+  winner_id: number | null;
+  results: MergeRaceResult[];
+}
+
+export interface SafeMergeOut {
+  ok: boolean;
+  promoted: boolean;
+  filled_fields: string[];
+  merged_candidate_id: number | null;
+  probe_summary: string;
+  probe_error: string;
+  merged_rules: Record<string, unknown>;
 }

@@ -159,7 +159,7 @@ describe("static serving", () => {
     assert.equal(APP_BASES[0], "/admin");
   });
 
-  for (const route of ["/admin", "/admin/sources", "/admin/pool", "/admin/users", "/admin/login"]) {
+  for (const route of ["/admin", "/admin/sources", "/admin/merge", "/admin/pool", "/admin/users", "/admin/devices", "/admin/login"]) {
     it(`serves index.html for the client route ${route}`, async () => {
       const response = await fetchText(url(route));
       assert.equal(response.status, 200);

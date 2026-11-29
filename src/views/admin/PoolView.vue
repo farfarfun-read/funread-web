@@ -445,6 +445,9 @@ const columns = computed<DataTableColumns<PoolSource>>(() => {
     width: 190,
     render: (row) =>
       h(NSpace, { size: 4 }, () => [
+        row.manual_locked
+          ? h(NTag, { size: "tiny", type: "info", bordered: false }, () => "已锁定")
+          : null,
         row.is_complete
           ? null
           : h(NTag, { size: "tiny", type: "warning", bordered: false }, () => "规则不全"),

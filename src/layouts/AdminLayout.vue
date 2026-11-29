@@ -2,6 +2,7 @@
 /** B 端采集与管理台外壳。 */
 import {
   CloudUploadOutline,
+  GitMergeOutline,
   KeyOutline,
   LayersOutline,
   LogOutOutline,
@@ -49,6 +50,9 @@ async function logout() {
             <nav class="admin-nav" aria-label="管理导航">
               <RouterLink v-if="auth.isAdmin.value" :to="{ name: 'admin-sources' }" class="admin-nav__item">
                 <n-icon size="18"><CloudUploadOutline /></n-icon><span>采集源</span>
+              </RouterLink>
+              <RouterLink v-if="auth.isAdmin.value" :to="{ name: 'admin-merge' }" class="admin-nav__item">
+                <n-icon size="18"><GitMergeOutline /></n-icon><span>合并中心</span>
               </RouterLink>
               <RouterLink v-if="auth.isAdmin.value" :to="{ name: 'admin-pool' }" class="admin-nav__item">
                 <n-icon size="18"><LayersOutline /></n-icon><span>候选源池</span>

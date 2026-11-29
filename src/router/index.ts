@@ -28,6 +28,12 @@ const routes: RouteRecordRaw[] = [
         meta: { admin: true, title: "采集源管理" },
       },
       {
+        path: "merge",
+        name: "admin-merge",
+        component: () => import("../views/admin/MergeView.vue"),
+        meta: { admin: true, title: "合并中心" },
+      },
+      {
         //  和 /admin/sources 不是一回事：那一页管产出源列表的 URL，
         //  这一页管采集下来的单个源的可用性与启停。
         path: "pool",
