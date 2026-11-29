@@ -82,23 +82,23 @@ export async function startBackground(settings) {
   // Hand the child the resolved config path: it re-resolves settings, and
   // without this it would write its PID file next to a *different* config than
   // the parent just checked.
-  const child = spawn(
-    process.execPath,
-    [
-      CLI_ENTRY,
-      "server",
-      "run",
-      "--config",
-      settings.configPath,
-      "--port",
-      String(settings.port),
-      "--host",
-      settings.host,
-      "--backend",
-      settings.backend,
-    ],
-    { detached: true, stdio: ["ignore", log, log] },
-  );
+  const args = [
+    CLI_ENTRY,
+    "server",
+    "run",
+    "--config",
+    settings.configPath,
+    "--port",
+    String(settings.port),
+    "--host",
+    settings.host,
+    "--backend",
+    settings.backend,
+  ];
+  if (settings.clientDir) {
+    args.push("--client-dir", settings.clientDir);
+  }
+  const child = spawn(process.execPath, args, { detached: true, stdio: ["ignore", log, log] });
   child.unref();
   fs.closeSync(log);
 

@@ -169,6 +169,14 @@ describe("settings resolution", () => {
     const config = write("config.toml", 'backend = "http://h:1/some/path?q=1"\n');
     assert.equal(resolveSettings({ config }).backend, "http://h:1");
   });
+
+  it("resolves optional client_dir from config.toml and CLI flag", () => {
+    assert.equal(resolveSettings({}).clientDir, null);
+    const config = write("config.toml", '[server]\nclient_dir = "client-web"\n');
+    assert.equal(resolveSettings({ config }).clientDir, path.join(workdir, "client-web"));
+    const override = resolveSettings({ config, clientDir: "~/my-web" });
+    assert.equal(override.clientDir, path.join(process.env.HOME, "my-web"));
+  });
 });
 
 describe("config file errors", () => {

@@ -42,6 +42,13 @@ const routes: RouteRecordRaw[] = [
         meta: { admin: true, title: "人员管理" },
       },
       {
+        //  任意已登录账号（含 OIDC 普通读者与管理员）均可管理自己的设备 Token
+        path: "devices",
+        name: "admin-devices",
+        component: () => import("../views/admin/DevicesView.vue"),
+        meta: { auth: true, title: "设备凭据" },
+      },
+      {
         path: "login",
         name: "admin-login",
         component: () => import("../views/admin/AdminLoginView.vue"),
@@ -62,7 +69,7 @@ export const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  document.title = to.meta.title ? `${to.meta.title} · funread 管理` : "funread 管理";
+  document.title = to.meta.title ? `${to.meta.title} · FunRead 管理台` : "FunRead 管理台";
 
   if (to.meta.public) return true;
 
@@ -70,9 +77,12 @@ router.beforeEach(async (to) => {
   const state = await auth.ensure();
 
   if (to.meta.admin) {
-    //  管理端认**账号角色**：`state.admin` 等价于后端的 `require_reader_admin`，
-    //  两边同一个判据，不会出现「界面让进、接口全 403」。
     if (state?.admin) return true;
+    return { name: "admin-login", query: { next: to.fullPath } };
+  }
+
+  if (to.meta.auth) {
+    if (state?.authenticated || state?.admin) return true;
     return { name: "admin-login", query: { next: to.fullPath } };
   }
 

@@ -18,9 +18,10 @@ export default defineConfig(({ mode }) => {
     server: { host: "0.0.0.0", port: 8811, strictPort: true, proxy },
     preview: { host: "0.0.0.0", port: 8811, strictPort: true, proxy },
     build: {
-      // naive-ui 本身就 ~500kB，拆到独立 vendor chunk 后已经跟业务代码解耦、能长期缓存，
-      // 不需要为了消掉警告再继续拆分组件库本身。
-      chunkSizeWarningLimit: 600,
+      //  独立静态资源前缀，避免与可选挂载的 funread-client（Flutter Web 的 /assets/）冲突。
+      assetsDir: "admin-assets",
+      //  naive-ui 整体 vendor chunk 约 630 kB（gzip ~177 kB），拆成独立长期缓存包即可。
+      chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {
           manualChunks(id) {

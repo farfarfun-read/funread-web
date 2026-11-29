@@ -200,7 +200,7 @@ function parseToml(text) {
   return root;
 }
 
-const KNOWN_KEYS = new Set(["port", "host", "backend", "base"]);
+const KNOWN_KEYS = new Set(["port", "host", "backend", "base", "client_dir"]);
 
 /**
  * Fold the spellings a config file may use onto one key name: a `.env` file
@@ -211,7 +211,7 @@ const KNOWN_KEYS = new Set(["port", "host", "backend", "base"]);
 function normaliseKeys(raw) {
   const normalised = {};
   for (const [key, value] of Object.entries(raw)) {
-    let name = String(key).trim().toLowerCase();
+    let name = String(key).trim().toLowerCase().replace(/-/g, "_");
     name = name.replace(/^funread_web_/, "").replace(/^funread_/, "");
     if (name === "api_base_url") name = "backend";
     if (KNOWN_KEYS.has(name)) normalised[name] = value;
@@ -282,10 +282,18 @@ function normaliseBackend(value, source) {
   return url.origin;
 }
 
+function normaliseClientDir(value, baseDir) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  if (text === "~") return os.homedir();
+  if (text.startsWith("~/")) return path.join(os.homedir(), text.slice(2));
+  return baseDir ? path.resolve(baseDir, text) : path.resolve(text);
+}
+
 /**
- * @param {{config?: string, port?: string|number, host?: string, backend?: string}} flags
+ * @param {{config?: string, port?: string|number, host?: string, backend?: string, clientDir?: string}} flags
  * @returns {{configPath: string, stateDir: string, pidFile: string, logFile: string,
- *            port: number, host: string, backend: string}}
+ *            port: number, host: string, backend: string, clientDir: string | null}}
  */
 export function resolveSettings(flags = {}) {
   const explicit = flags.config !== undefined && flags.config !== null;
@@ -308,10 +316,10 @@ export function resolveSettings(flags = {}) {
   //  bad port names the file it is actually in rather than the nearest one.
   const pick = (key) =>
     config[key] !== undefined
-      ? { value: config[key], source: `config file ${configPath}` }
+      ? { value: config[key], source: `config file ${configPath}`, filePath: configPath }
       : shared[key] !== undefined
-        ? { value: shared[key], source: `config file ${sharedPath}` }
-        : { value: undefined, source: null };
+        ? { value: shared[key], source: `config file ${sharedPath}`, filePath: sharedPath }
+        : { value: undefined, source: null, filePath: null };
 
   let port;
   const configuredPort = pick("port");
@@ -329,6 +337,17 @@ export function resolveSettings(flags = {}) {
     backend = normaliseBackend(configuredBackend.value, configuredBackend.source);
   } else backend = DEFAULT_BACKEND;
 
+  let clientDir = null;
+  const configuredClientDir = pick("client_dir");
+  if (flags.clientDir !== undefined && flags.clientDir !== null) {
+    clientDir = normaliseClientDir(flags.clientDir, null);
+  } else if (configuredClientDir.value !== undefined) {
+    clientDir = normaliseClientDir(
+      configuredClientDir.value,
+      configuredClientDir.filePath ? path.dirname(configuredClientDir.filePath) : null,
+    );
+  }
+
   const stateDir = path.dirname(configPath);
   return {
     configPath,
@@ -338,6 +357,7 @@ export function resolveSettings(flags = {}) {
     port,
     host: String(host),
     backend,
+    clientDir,
   };
 }
 

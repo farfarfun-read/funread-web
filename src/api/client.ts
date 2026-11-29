@@ -1,6 +1,11 @@
 import type {
+  AccountSummary,
   CollectReport,
+  DeviceToken,
+  DeviceTokenCreated,
   ManagedUser,
+  PoolDebugResult,
+  PoolImportResult,
   PoolOptimizeResult,
   PoolPage,
   PoolRules,
@@ -34,6 +39,7 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
 
 const AUTH_EXEMPT_401_PATHS = new Set([
   "/auth/me",
+  "/auth/accounts",
   "/auth/login",
   "/auth/register",
   "/auth/admin/login",
@@ -111,11 +117,12 @@ export const api = {
   collectSource: (id: number) =>
     request<CollectReport>(`/sources/${id}/collect`, { method: "POST" }),
 
-  // -------------------------------------------------------------- 账户与人员管理
+  // -------------------------------------------------------------- 账户、设备凭据与人员管理
   me: () => request<SessionState>("/auth/me"),
+  accounts: () => request<AccountSummary>("/auth/accounts"),
   login: (username: string, password: string) =>
     request<SessionState>("/auth/login", { method: "POST", ...json({ username, password }) }),
-  register: (username: string, password: string, code: string) =>
+  register: (username: string, password: string, code = "") =>
     request<SessionState>("/auth/register", {
       method: "POST",
       ...json({ username, password, code }),
@@ -123,6 +130,11 @@ export const api = {
   adminLogin: (password: string) =>
     request<SessionState>("/auth/admin/login", { method: "POST", ...json({ password }) }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  devices: () => request<DeviceToken[]>("/auth/tokens"),
+  createDevice: (device_name: string) =>
+    request<DeviceTokenCreated>("/auth/tokens", { method: "POST", ...json({ device_name }) }),
+  revokeDevice: (token_id: number) =>
+    request<void>(`/auth/tokens/${token_id}`, { method: "DELETE" }),
   users: () => request<ManagedUser[]>("/auth/users"),
   updateUser: (user_id: number, patch: { role?: string; is_active?: boolean }) =>
     request<ManagedUser>(`/auth/users/${user_id}`, { method: "PATCH", ...json(patch) }),
@@ -157,6 +169,17 @@ export const api = {
     }),
   optimizePoolRss: (url_id: number) =>
     request<PoolOptimizeResult>(`/pool/rss/${url_id}/optimize`, { method: "POST" }),
+  importPoolSources: (source_type: SourceType, sources: Record<string, unknown>[]) =>
+    request<PoolImportResult>("/pool/import", {
+      method: "POST",
+      ...json({ source_type, sources }),
+    }),
+  debugPoolSource: (url_id: number, keyword: string) =>
+    request<PoolDebugResult>("/pool/debug", {
+      method: "POST",
+      timeoutMs: 120_000,
+      ...json({ url_id, keyword }),
+    }),
   patchPoolSources: (source_type: SourceType, url_ids: number[], enabled: boolean) =>
     request<{ updated: number }>(`/pool/batch/${source_type}`, {
       method: "PATCH",

@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ASSETS = path.join(ROOT, "dist", "assets");
+const ASSETS = path.join(ROOT, "dist", "admin-assets");
 
 function chunks() {
   if (!fs.existsSync(ASSETS)) return null;

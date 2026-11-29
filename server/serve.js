@@ -1,9 +1,10 @@
 /**
- * The funread-web production server (B-side admin console).
+ * The funread-web production server (B-side admin console + optional C-side Web gateway).
  *
- * It does two things, not one:
- *   - serves the Vite build output for /admin (SPA fallback per base)
+ * It handles up to three things on a single port (:8811):
  *   - reverse-proxies /api/** and /healthz to funread-api
+ *   - serves the B-side Vite build output under /admin (and /admin-assets/*)
+ *   - optionally serves funread-client's Flutter Web build output at / when `clientRoot` is configured
  *
  * Node standard library only: no express, no http-proxy.
  */
@@ -16,7 +17,7 @@ import zlib from "node:zlib";
 
 import { PROXY_PREFIXES } from "./config.js";
 
-/** Base paths the SPA owns. `/` redirects to the first one. */
+/** Base paths the B-side SPA owns. When `clientRoot` is unset, `/` redirects to the first one. */
 export const APP_BASES = ["/admin"];
 
 const MIME_TYPES = {
@@ -35,6 +36,9 @@ const MIME_TYPES = {
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".wasm": "application/wasm",
+  ".bin": "application/octet-stream",
   ".map": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
@@ -47,6 +51,7 @@ const COMPRESSIBLE_EXTENSIONS = new Set([
   ".css",
   ".json",
   ".svg",
+  ".wasm",
   ".webmanifest",
   ".txt",
   ".map",
@@ -109,8 +114,6 @@ function proxy(request, response, backend) {
       response.destroy();
       return;
     }
-    // 502 with the reason: a blank failure here is indistinguishable from the
-    // SPA being broken, which sends people debugging the wrong process.
     send(response, 502, `backend ${backend} unreachable: ${error.message}\n`);
   });
 
@@ -200,11 +203,21 @@ function safeStat(filePath) {
   }
 }
 
+function isImmutableAdminAsset(pathname) {
+  return pathname.startsWith("/admin-assets/") || pathname.startsWith("/assets/");
+}
+
+function hasFileExtension(pathname) {
+  const last = pathname.slice(pathname.lastIndexOf("/") + 1);
+  return Boolean(last && path.extname(last));
+}
+
 /**
- * @param {{root: string, backend: string}} options
+ * @param {{root: string, backend: string, clientRoot?: string | null}} options
  */
-export function createRequestHandler({ root, backend }) {
+export function createRequestHandler({ root, backend, clientRoot = null }) {
   const indexPath = path.join(root, "index.html");
+  const clientIndexPath = clientRoot ? path.join(clientRoot, "index.html") : null;
 
   return function handle(request, response) {
     let pathname;
@@ -228,32 +241,14 @@ export function createRequestHandler({ root, backend }) {
 
     // 2. The service's own liveness, distinct from the backend's /healthz.
     if (pathname === "/readyz") {
-      const ready = fs.existsSync(indexPath);
+      const adminReady = fs.existsSync(indexPath);
+      const clientReady = !clientIndexPath || fs.existsSync(clientIndexPath);
+      const ready = adminReady && clientReady;
       send(response, ready ? 200 : 503, ready ? "ok\n" : "build output missing\n");
       return;
     }
 
-    // 3. Bare root goes to the B-side admin console.
-    if (pathname === "/") {
-      send(response, 302, "", { Location: APP_BASES[0] });
-      return;
-    }
-
-    // 4. A real file on disk wins.
-    const candidate = resolveStatic(root, pathname);
-    if (candidate === null) {
-      send(response, 403, "forbidden\n");
-      return;
-    }
-    const stats = safeStat(candidate);
-    if (stats?.isFile()) {
-      serveFile(request, response, candidate, stats, {
-        immutable: pathname.startsWith("/assets/"),
-      });
-      return;
-    }
-
-    // 5. Anything under a known base is a client-side route -> index.html.
+    // 3. B-side /admin routes ALWAYS go to the admin SPA (even when clientRoot is configured).
     const base = APP_BASES.find((b) => pathname === b || pathname.startsWith(`${b}/`));
     if (base) {
       const indexStats = safeStat(indexPath);
@@ -262,6 +257,95 @@ export function createRequestHandler({ root, backend }) {
         return;
       }
       serveFile(request, response, indexPath, indexStats);
+      return;
+    }
+
+    // 4. B-side dedicated fingerprinted asset directory never collides with Flutter Web's /assets/.
+    if (pathname.startsWith("/admin-assets/")) {
+      const adminAsset = resolveStatic(root, pathname);
+      if (adminAsset === null) {
+        send(response, 403, "forbidden\n");
+        return;
+      }
+      const assetStats = safeStat(adminAsset);
+      if (assetStats?.isFile()) {
+        serveFile(request, response, adminAsset, assetStats, { immutable: true });
+        return;
+      }
+      send(response, 404, "not found\n");
+      return;
+    }
+
+    // 5. Optional single-port C-side Web reader mode (funread-client Flutter Web build).
+    if (clientRoot) {
+      if (pathname === "/") {
+        const stats = safeStat(clientIndexPath);
+        if (!stats?.isFile()) {
+          send(response, 503, "client build output missing; run `flutter build web --release`\n");
+          return;
+        }
+        serveFile(request, response, clientIndexPath, stats);
+        return;
+      }
+
+      // 5a. Real file in C-side Flutter Web directory wins.
+      const clientCandidate = resolveStatic(clientRoot, pathname);
+      if (clientCandidate === null) {
+        send(response, 403, "forbidden\n");
+        return;
+      }
+      const clientStats = safeStat(clientCandidate);
+      if (clientStats?.isFile()) {
+        serveFile(request, response, clientCandidate, clientStats, {
+          immutable: pathname.startsWith("/canvaskit/"),
+        });
+        return;
+      }
+
+      // 5b. Fall back to real files in B-side root (e.g. /icon.svg, /manifest.webmanifest).
+      const adminCandidate = resolveStatic(root, pathname);
+      if (adminCandidate !== null) {
+        const adminStats = safeStat(adminCandidate);
+        if (adminStats?.isFile()) {
+          serveFile(request, response, adminCandidate, adminStats, {
+            immutable: isImmutableAdminAsset(pathname),
+          });
+          return;
+        }
+      }
+
+      // 5c. Extensionless paths fall back to C-side SPA index.html; missing files 404.
+      if (!hasFileExtension(pathname)) {
+        const stats = safeStat(clientIndexPath);
+        if (!stats?.isFile()) {
+          send(response, 503, "client build output missing; run `flutter build web --release`\n");
+          return;
+        }
+        serveFile(request, response, clientIndexPath, stats);
+        return;
+      }
+
+      send(response, 404, "not found\n");
+      return;
+    }
+
+    // 6. Pure B-side mode: bare root redirects to /admin.
+    if (pathname === "/") {
+      send(response, 302, "", { Location: APP_BASES[0] });
+      return;
+    }
+
+    // 7. A real file on disk in B-side dist wins.
+    const candidate = resolveStatic(root, pathname);
+    if (candidate === null) {
+      send(response, 403, "forbidden\n");
+      return;
+    }
+    const stats = safeStat(candidate);
+    if (stats?.isFile()) {
+      serveFile(request, response, candidate, stats, {
+        immutable: isImmutableAdminAsset(pathname),
+      });
       return;
     }
 
@@ -275,8 +359,8 @@ export function createRequestHandler({ root, backend }) {
  *
  * @returns {Promise<import("node:http").Server>}
  */
-export function listen({ root, backend, host, port }) {
-  const server = http.createServer(createRequestHandler({ root, backend }));
+export function listen({ root, clientRoot = null, backend, host, port }) {
+  const server = http.createServer(createRequestHandler({ root, clientRoot, backend }));
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {

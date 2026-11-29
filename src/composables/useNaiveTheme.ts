@@ -1,12 +1,8 @@
 /**
- * 统一的 Naive UI 主题令牌，随明暗主题响应式切换。
+ * 统一的 FunRead 钴蓝 Naive UI 主题令牌，随明暗主题响应式切换。
  *
- * 解决两处设计割裂：
- * 1. 深色模式下 Naive UI `darkTheme` 默认给 Primary 按钮配深色文字，若主色仍沿用
- *    浅色版的深墨绿 `#167A69`，按钮会出现黑字压深绿底、对比度严重不足的问题；
- * 2. `<n-global-style />` 会把 `body` 和卡片覆盖成冷灰黑 `#101014`/`#18181c`，
- *    与 `tokens.css`/`web.css` 里的森系暗绿表面色（`#121a18`/`#1b2522`）形成两层皮。
- *    这里把 Naive UI 的画布、卡片、表格、边框全部对齐到同一套色板。
+ * 与 funread-app / funread-client / farfarfun-read 组织品牌色对齐（钴蓝 #2435C8），
+ * 同时保证深色模式下按钮、Switch 与表格表面色具备高对比度与一致质感。
  */
 import type { GlobalThemeOverrides } from "naive-ui";
 import { computed, type Ref } from "vue";
@@ -16,25 +12,25 @@ const FONT_FAMILY =
 
 const LIGHT_OVERRIDES: GlobalThemeOverrides = {
   common: {
-    primaryColor: "#167A69",
-    primaryColorHover: "#1B927E",
-    primaryColorPressed: "#116557",
-    primaryColorSuppl: "#167A69",
-    bodyColor: "#F5F7F5",
+    primaryColor: "#2435C8",
+    primaryColorHover: "#3548E0",
+    primaryColorPressed: "#1A27A3",
+    primaryColorSuppl: "#105FFA",
+    bodyColor: "#F4F6FB",
     cardColor: "#FFFFFF",
     modalColor: "#FFFFFF",
     popoverColor: "#FFFFFF",
     tableColor: "#FFFFFF",
-    tableHeaderColor: "#F1F5F2",
-    tableColorHover: "#F5F9F6",
-    tableColorStriped: "#F8FBF9",
+    tableHeaderColor: "#EEF2FA",
+    tableColorHover: "#F5F8FF",
+    tableColorStriped: "#F8FAFE",
     inputColor: "#FFFFFF",
-    borderColor: "#DCE5DF",
-    dividerColor: "#E3EBE6",
-    textColorBase: "#1B2622",
-    textColor1: "#1B2622",
-    textColor2: "#33433D",
-    textColor3: "#60716B",
+    borderColor: "#DCE2F0",
+    dividerColor: "#E3E8F4",
+    textColorBase: "#131A2E",
+    textColor1: "#131A2E",
+    textColor2: "#2E3854",
+    textColor3: "#5B6580",
     borderRadius: "8px",
     borderRadiusSmall: "6px",
     fontFamily: FONT_FAMILY,
@@ -58,26 +54,25 @@ const LIGHT_OVERRIDES: GlobalThemeOverrides = {
 
 const DARK_OVERRIDES: GlobalThemeOverrides = {
   common: {
-    //  深色模式使用提亮后的薄荷青绿，保证按钮文字、Switch 激活态与焦点环均具备高对比度
-    primaryColor: "#52BFA0",
-    primaryColorHover: "#69D0B2",
-    primaryColorPressed: "#3FA387",
-    primaryColorSuppl: "#52BFA0",
-    bodyColor: "#121A18",
-    cardColor: "#1B2522",
-    modalColor: "#1B2522",
-    popoverColor: "#202D29",
-    tableColor: "#18221F",
-    tableHeaderColor: "#1E2B27",
-    tableColorHover: "#22312C",
-    tableColorStriped: "#1B2623",
-    inputColor: "#151F1C",
-    borderColor: "#2F4038",
-    dividerColor: "#293831",
-    textColorBase: "#E6EFEA",
-    textColor1: "#E6EFEA",
-    textColor2: "#C7D7CF",
-    textColor3: "#94ACA0",
+    primaryColor: "#6E8BFF",
+    primaryColorHover: "#88A1FF",
+    primaryColorPressed: "#5473F2",
+    primaryColorSuppl: "#6E8BFF",
+    bodyColor: "#0D111D",
+    cardColor: "#151B2D",
+    modalColor: "#151B2D",
+    popoverColor: "#1B233A",
+    tableColor: "#131929",
+    tableHeaderColor: "#192136",
+    tableColorHover: "#1D2640",
+    tableColorStriped: "#161D30",
+    inputColor: "#111626",
+    borderColor: "#283352",
+    dividerColor: "#222C47",
+    textColorBase: "#E8EEFC",
+    textColor1: "#E8EEFC",
+    textColor2: "#C4CFE8",
+    textColor3: "#99A6C4",
     borderRadius: "8px",
     borderRadiusSmall: "6px",
     fontFamily: FONT_FAMILY,
@@ -87,14 +82,14 @@ const DARK_OVERRIDES: GlobalThemeOverrides = {
     borderRadiusMedium: "8px",
     borderRadiusSmall: "6px",
     borderRadiusTiny: "6px",
-    textColorPrimary: "#0D1E19",
-    textColorHoverPrimary: "#0D1E19",
-    textColorPressedPrimary: "#0D1E19",
-    textColorFocusPrimary: "#0D1E19",
+    textColorPrimary: "#0B122B",
+    textColorHoverPrimary: "#0B122B",
+    textColorPressedPrimary: "#0B122B",
+    textColorFocusPrimary: "#0B122B",
   },
   Switch: {
-    railColorActive: "#46B394",
-    buttonColor: "#F5FAF8",
+    railColorActive: "#5473F2",
+    buttonColor: "#F4F7FF",
   },
   Input: { borderRadius: "8px" },
   DataTable: {

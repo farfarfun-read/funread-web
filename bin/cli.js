@@ -37,7 +37,7 @@ const DIST_ROOT = path.join(APP_ROOT, "dist");
 const PACKAGE_NAME = "@farfarfun/funread-web";
 
 const SERVER_ACTIONS = ["start", "run", "restart", "stop", "status"];
-const FLAGS_WITH_VALUES = new Set(["--config", "--port", "--host", "--backend"]);
+const FLAGS_WITH_VALUES = new Set(["--config", "--port", "--host", "--backend", "--client-dir"]);
 
 function usage() {
   process.stderr.write(
@@ -48,13 +48,15 @@ function usage() {
       `       ${CLI_NAME} uninstall`,
       "",
       "Options:",
-      "  --config PATH   config file (.toml/.json/.env); defaults to",
-      "                  ~/.farfarfun/funread/web/config.toml.",
-      "                  The PID and log files live in the same directory.",
-      `  --port N        listen port (default ${8811}; or [server] port)`,
-      "  --host ADDR     bind address (default 0.0.0.0; or [server] host)",
-      "  --backend URL   funread-api origin to reverse-proxy /api and /healthz to",
-      "                  (default http://127.0.0.1:18811; or [server] backend)",
+      "  --config PATH      config file (.toml/.json/.env); defaults to",
+      "                     ~/.farfarfun/funread/web/config.toml.",
+      "                     The PID and log files live in the same directory.",
+      `  --port N           listen port (default ${8811}; or [server] port)`,
+      "  --host ADDR        bind address (default 127.0.0.1; or [server] host)",
+      "  --backend URL      funread-api origin to reverse-proxy /api and /healthz to",
+      "                     (default http://127.0.0.1:18811; or [server] backend)",
+      "  --client-dir DIR   optional funread-client Flutter Web build directory to serve at /",
+      "                     (or [server] client_dir; omitted -> / redirects to /admin)",
       "",
       "Settings resolve as: flag > the config file above > the [web] section of",
       "~/.farfarfun/funread/config.toml > the defaults. No FUNREAD_* environment",
@@ -113,14 +115,25 @@ function runNpm(args) {
 }
 
 async function serverCommand(action, flags) {
-  const settings = resolveSettings(flags);
+  const parsedFlags = {
+    config: flags.config,
+    port: flags.port,
+    host: flags.host,
+    backend: flags.backend,
+    clientDir: flags["client-dir"],
+  };
+  const settings = resolveSettings(parsedFlags);
 
   if (action === "run") {
     if (!fs.existsSync(path.join(DIST_ROOT, "index.html"))) {
       fail(`build output missing at ${DIST_ROOT}; run \`pnpm build\` first`);
     }
+    if (settings.clientDir && !fs.existsSync(path.join(settings.clientDir, "index.html"))) {
+      fail(`client Web build missing at ${settings.clientDir}; run \`flutter build web --release\` first`);
+    }
     const server = await listen({
       root: DIST_ROOT,
+      clientRoot: settings.clientDir,
       backend: settings.backend,
       host: settings.host,
       port: settings.port,
@@ -128,7 +141,9 @@ async function serverCommand(action, flags) {
     writePid(settings, process.pid);
     process.stdout.write(
       `${CLI_NAME} ${installedVersion()} listening on ${settings.host}:${settings.port}` +
-        ` -> ${settings.backend}\n`,
+        ` -> ${settings.backend}` +
+        (settings.clientDir ? ` (client web: ${settings.clientDir})` : "") +
+        "\n",
     );
     const shutdown = () => {
       clearPid(settings);
@@ -172,7 +187,9 @@ async function serverCommand(action, flags) {
   if (state.running) {
     process.stdout.write(
       `${CLI_NAME} ${version}: running (pid ${state.pid}, ${settings.host}:${settings.port},` +
-        ` backend ${settings.backend}, config ${settings.configPath})\n`,
+        ` backend ${settings.backend}` +
+        (settings.clientDir ? `, client ${settings.clientDir}` : "") +
+        `, config ${settings.configPath})\n`,
     );
   } else {
     process.stdout.write(`${CLI_NAME} ${version}: not running (config ${settings.configPath})\n`);

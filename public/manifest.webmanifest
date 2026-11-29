@@ -1,13 +1,13 @@
 {
-  "name": "funread 管理",
-  "short_name": "funread",
-  "description": "FunRead B 端书源采集与管理台",
+  "name": "FunRead 管理台",
+  "short_name": "FunRead",
+  "description": "FunRead B 端书源采集、候选源池调试与人员管理台",
   "lang": "zh-CN",
   "start_url": "/admin",
   "scope": "/admin",
   "display": "standalone",
-  "background_color": "#0b0c10",
-  "theme_color": "#0b0c10",
+  "background_color": "#0d111d",
+  "theme_color": "#2435c8",
   "icons": [
     {
       "src": "/icon.svg",

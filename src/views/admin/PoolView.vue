@@ -11,7 +11,7 @@
  * 汇总里最该看的是 `proven`（实跑成功过的数量）—— 那才是池子的真实健康度。
  * `enabled` 只是静态判定的结果，而实测 150 个标着可用的源里只有 6 个真能跑通。
  */
-import { CreateOutline, OptionsOutline, RefreshOutline, SearchOutline, SparklesOutline, TrashOutline } from "@vicons/ionicons5";
+import { BugOutline, CloudUploadOutline, CreateOutline, OptionsOutline, RefreshOutline, SearchOutline, SparklesOutline, TrashOutline } from "@vicons/ionicons5";
 import type { DataTableColumns, DataTableSortState } from "naive-ui";
 import { NButton, NSpace, NSwitch, NTag, useMessage } from "naive-ui";
 import { computed, h, onMounted, onUnmounted, ref } from "vue";
@@ -19,6 +19,8 @@ import { useRoute } from "vue-router";
 
 import { api } from "../../api/client";
 import type { PoolPage, PoolRules, PoolSource, SourceTestProgress, SourceType } from "../../api/types";
+import PoolDebugModal from "../../components/admin/PoolDebugModal.vue";
+import PoolImportModal from "../../components/admin/PoolImportModal.vue";
 import PoolRuleEditorModal from "../../components/admin/PoolRuleEditorModal.vue";
 import { formatTime, fromNow } from "../../utils/display";
 
@@ -39,6 +41,14 @@ const editorText = ref("");
 const editorError = ref("");
 const editorHint = ref("");
 const optimizingId = ref<number | null>(null);
+const importOpen = ref(false);
+const debugOpen = ref(false);
+const debugTarget = ref<PoolSource | null>(null);
+
+function openDebug(row: PoolSource) {
+  debugTarget.value = row;
+  debugOpen.value = true;
+}
 
 async function openEditor(row: PoolSource) {
   editorOpen.value = true;
@@ -521,10 +531,11 @@ const columns = computed<DataTableColumns<PoolSource>>(() => {
   {
     title: "操作",
     key: "actions",
-    width: 220,
+    width: 240,
     render: (row) =>
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: "tiny", quaternary: true, onClick: () => openEditor(row) }, { icon: () => h(CreateOutline), default: () => "查看 / 编辑" }),
+        row.source_type === "book" ? h(NButton, { size: "tiny", quaternary: true, onClick: () => openDebug(row) }, { icon: () => h(BugOutline), default: () => "调试" }) : null,
         row.source_type === "rss" ? h(NButton, { size: "tiny", quaternary: true, loading: optimizingId.value === row.url_id, onClick: () => optimize(row) }, { icon: () => h(SparklesOutline), default: () => "AI 优化" }) : null,
         row.fail_count ? h(
             NButton,
@@ -557,6 +568,10 @@ onMounted(() => {
         <p class="head__sub">书源和订阅源规则</p>
       </div>
       <n-space>
+        <n-button secondary :disabled="scanning || bulkBusy" @click="importOpen = true">
+          <template #icon><n-icon><CloudUploadOutline /></n-icon></template>
+          导入 JSON
+        </n-button>
         <n-button type="primary" :loading="scanning" :disabled="Boolean(testing.length) || bulkBusy" @click="scanSources">
           <template #icon><n-icon><RefreshOutline /></n-icon></template>
           扫描{{ sourceType === "book" ? "书源" : "订阅源" }}
@@ -707,6 +722,7 @@ onMounted(() => {
         </div>
         <div v-if="item.last_error" class="mobile-pool__error">{{ item.last_error }}</div>
         <n-button size="small" quaternary class="mobile-pool__reset" @click="openEditor(item)"><template #icon><n-icon><CreateOutline /></n-icon></template>查看 / 编辑</n-button>
+        <n-button v-if="item.source_type === 'book'" size="small" quaternary class="mobile-pool__reset" @click="openDebug(item)"><template #icon><n-icon><BugOutline /></n-icon></template>调试</n-button>
         <n-button v-if="item.source_type === 'rss'" size="small" quaternary class="mobile-pool__reset" :loading="optimizingId === item.url_id" @click="optimize(item)"><template #icon><n-icon><SparklesOutline /></n-icon></template>AI 优化</n-button>
         <n-button v-if="item.fail_count" size="small" quaternary class="mobile-pool__reset" @click="patch(item, { reset_failures: true })">清失败记录</n-button>
       </article>
@@ -734,6 +750,17 @@ onMounted(() => {
       :error="editorError"
       :hint="editorHint"
       @save="saveEditor"
+    />
+
+    <PoolImportModal
+      v-model:show="importOpen"
+      :source-type="sourceType"
+      @imported="reload"
+    />
+
+    <PoolDebugModal
+      v-model:show="debugOpen"
+      :source="debugTarget"
     />
   </div>
 </template>

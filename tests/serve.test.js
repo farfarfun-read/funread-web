@@ -34,10 +34,11 @@ function fetchText(target, options = {}) {
 
 before(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "funread-web-dist-"));
-  fs.mkdirSync(path.join(root, "assets"));
+  fs.mkdirSync(path.join(root, "admin-assets"));
   fs.writeFileSync(path.join(root, "index.html"), "<!doctype html><title>spa</title>", "utf8");
-  fs.writeFileSync(path.join(root, "assets", "app.js"), "export default 1;\n".repeat(40), "utf8");
+  fs.writeFileSync(path.join(root, "admin-assets", "app.js"), "export default 1;\n".repeat(40), "utf8");
   fs.writeFileSync(path.join(root, "favicon.ico"), "icon", "utf8");
+  fs.writeFileSync(path.join(root, "icon.svg"), "<svg/>", "utf8");
 
   backend = http.createServer((request, response) => {
     let body = "";
@@ -174,7 +175,7 @@ describe("static serving", () => {
   });
 
   it("pins fingerprinted assets but not index.html", async () => {
-    const asset = await fetchText(url("/assets/app.js"));
+    const asset = await fetchText(url("/admin-assets/app.js"));
     assert.match(asset.headers["cache-control"], /immutable/);
     const page = await fetchText(url("/admin"));
     assert.equal(page.headers["cache-control"], "no-cache");
@@ -209,7 +210,7 @@ describe("static serving", () => {
   it("compresses text assets with gzip when requested", async () => {
     const raw = await new Promise((resolve, reject) => {
       const req = http.request(
-        url("/assets/app.js"),
+        url("/admin-assets/app.js"),
         { headers: { "Accept-Encoding": "gzip" } },
         (res) => {
           const chunks = [];
@@ -261,6 +262,68 @@ describe("static serving", () => {
     } finally {
       await new Promise((resolve) => isolated.close(resolve));
       fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("single-port gateway mode (clientRoot)", () => {
+  it("serves C-side Flutter Web at /, B-side admin at /admin, and /api proxy together", async () => {
+    const clientRoot = fs.mkdtempSync(path.join(os.tmpdir(), "funread-client-web-"));
+    fs.mkdirSync(path.join(clientRoot, "assets"));
+    fs.writeFileSync(path.join(clientRoot, "index.html"), "<!doctype html><title>flutter-reader</title>", "utf8");
+    fs.writeFileSync(path.join(clientRoot, "flutter_bootstrap.js"), "console.log('flutter');", "utf8");
+    fs.writeFileSync(path.join(clientRoot, "assets", "FontManifest.json"), "[]", "utf8");
+
+    const gateway = await listen({
+      root,
+      clientRoot,
+      backend: `http://127.0.0.1:${backendPort}`,
+      host: "127.0.0.1",
+      port: 0,
+    });
+    const base = `http://127.0.0.1:${gateway.address().port}`;
+    try {
+      // / serves Flutter Web index.html instead of redirecting
+      const home = await fetchText(`${base}/`);
+      assert.equal(home.status, 200);
+      assert.match(home.body, /flutter-reader/);
+
+      // Flutter Web static files & /assets/* do not collide with B-side /admin-assets/*
+      const boot = await fetchText(`${base}/flutter_bootstrap.js`);
+      assert.equal(boot.status, 200);
+      assert.match(boot.body, /flutter/);
+      const flutterAsset = await fetchText(`${base}/assets/FontManifest.json`);
+      assert.equal(flutterAsset.status, 200);
+      assert.equal(flutterAsset.body, "[]");
+
+      // /admin and /admin-assets/* still serve B-side admin cleanly
+      const admin = await fetchText(`${base}/admin/sources`);
+      assert.equal(admin.status, 200);
+      assert.match(admin.body, /spa/);
+      const adminAsset = await fetchText(`${base}/admin-assets/app.js`);
+      assert.equal(adminAsset.status, 200);
+      assert.match(adminAsset.headers["cache-control"], /immutable/);
+      const adminIcon = await fetchText(`${base}/icon.svg`);
+      assert.equal(adminIcon.status, 200);
+      assert.equal(adminIcon.body, "<svg/>");
+
+      // Missing static asset 404s, extensionless route falls back to C-side SPA
+      assert.equal((await fetchText(`${base}/missing.js`)).status, 404);
+      const clientRoute = await fetchText(`${base}/shelf`);
+      assert.equal(clientRoute.status, 200);
+      assert.match(clientRoute.body, /flutter-reader/);
+
+      // /api still proxies to backend
+      seen = [];
+      const apiRes = await fetchText(`${base}/api/v1/sources`);
+      assert.equal(apiRes.status, 200);
+      assert.equal(seen[0].path, "/api/v1/sources");
+
+      // /readyz is 200 when both index.html files exist
+      assert.equal((await fetchText(`${base}/readyz`)).status, 200);
+    } finally {
+      await new Promise((resolve) => gateway.close(resolve));
+      fs.rmSync(clientRoot, { recursive: true, force: true });
     }
   });
 });
