@@ -18,10 +18,12 @@ import {
 } from "@vicons/ionicons5";
 import type { DataTableColumns } from "naive-ui";
 import { NButton, NIcon, NSpace, NTag, NText, useMessage } from "naive-ui";
-import { computed, h, onMounted, ref } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { api } from "../../api/client";
 import type {
+  AiMergeOut,
+  AutoMergeProgress,
   MergeCandidate,
   MergeQueueItem,
   MergeQueuePage,
@@ -29,6 +31,8 @@ import type {
   SourceType,
 } from "../../api/types";
 import { formatTime, fromNow } from "../../utils/display";
+
+const AUTO_TASK_STORAGE_KEY = "funread.merge.autoTaskId";
 
 const message = useMessage();
 
@@ -46,17 +50,36 @@ const queuePage = ref<MergeQueuePage | null>(null);
 const loading = ref(false);
 const error = ref("");
 
+// 合并能力 & 批量自动收敛状态
+const aiMergeEnabled = ref(false);
+const autoLimit = ref(20);
+const autoRejectFailed = ref(true);
+const autoLockWinners = ref(false);
+const autoStarting = ref(false);
+const autoProgress = ref<AutoMergeProgress | null>(null);
+let autoPollTimer: ReturnType<typeof setTimeout> | null = null;
+
 // 合并工作台抽屉状态
 const drawerOpen = ref(false);
 const detailLoading = ref(false);
 const detail = ref<MergeSiteDetail | null>(null);
 const raceKeyword = ref("斗破");
 const racing = ref(false);
+const aiMerging = ref(false);
+const aiResult = ref<AiMergeOut | null>(null);
 const busyId = ref<number | null>(null);
 const locking = ref(false);
 const verifyBeforeMerge = ref(true);
 const lockOnPromote = ref(true);
 const expandedJsonIds = ref<Set<number>>(new Set());
+
+const autoRunning = computed(() => autoProgress.value?.state === "running");
+const autoPercent = computed(() => {
+  const prog = autoProgress.value;
+  if (!prog) return 0;
+  if (prog.total <= 0) return prog.state === "done" ? 100 : 0;
+  return Math.min(100, Math.round((prog.done / prog.total) * 100));
+});
 
 const summary = computed(() => queuePage.value?.summary);
 const activeCandidates = computed(() =>
@@ -89,10 +112,83 @@ function reloadQueue() {
   void loadQueue();
 }
 
+function stopAutoPoll() {
+  if (autoPollTimer !== null) {
+    clearTimeout(autoPollTimer);
+    autoPollTimer = null;
+  }
+}
+
+async function pollAutoTask(taskId: string) {
+  stopAutoPoll();
+  try {
+    const prog = await api.autoMergeProgress(taskId);
+    autoProgress.value = prog;
+    if (prog.state === "running") {
+      autoPollTimer = setTimeout(() => void pollAutoTask(taskId), 1500);
+    } else {
+      sessionStorage.removeItem(AUTO_TASK_STORAGE_KEY);
+      await loadQueue();
+      if (prog.state === "done") {
+        message.success(`批量自动收敛完成：${prog.detail || `已处理 ${prog.done} 个站点`}`);
+      } else if (prog.state === "error") {
+        message.error(`批量自动收敛异常：${prog.detail || "任务中断"}`);
+      }
+    }
+  } catch {
+    sessionStorage.removeItem(AUTO_TASK_STORAGE_KEY);
+    autoProgress.value = null;
+  }
+}
+
+async function startAutoMerge() {
+  if (autoStarting.value || autoRunning.value) return;
+  autoStarting.value = true;
+  try {
+    const accepted = await api.startAutoMerge({
+      source_type: sourceType.value,
+      limit: autoLimit.value || 20,
+      keyword: raceKeyword.value.trim() || "斗破",
+      reject_failed: autoRejectFailed.value,
+      lock_winners: autoLockWinners.value,
+    });
+    if (accepted.queued === 0) {
+      message.info("当前没有待合并冲突站点");
+      autoProgress.value = null;
+      return;
+    }
+    sessionStorage.setItem(AUTO_TASK_STORAGE_KEY, accepted.task_id);
+    autoProgress.value = {
+      task_id: accepted.task_id,
+      state: "running",
+      total: accepted.queued,
+      done: 0,
+      failed: 0,
+      detail: "正在启动 L1/L2 批量赛马收敛…",
+    };
+    message.info(`已提交 ${accepted.queued} 个冲突站点进行后台自动收敛`);
+    void pollAutoTask(accepted.task_id);
+  } catch (reason) {
+    message.error(reason instanceof Error ? reason.message : "启动批量自动合并失败");
+  } finally {
+    autoStarting.value = false;
+  }
+}
+
+async function loadCapabilities() {
+  try {
+    const caps = await api.mergeCapabilities();
+    aiMergeEnabled.value = Boolean(caps.ai_merge_enabled);
+  } catch {
+    aiMergeEnabled.value = false;
+  }
+}
+
 async function openWorkbench(item: MergeQueueItem) {
   drawerOpen.value = true;
   detailLoading.value = true;
   detail.value = null;
+  aiResult.value = null;
   expandedJsonIds.value = new Set();
   try {
     detail.value = await api.mergeSiteDetail(item.source_type, item.url_id);
@@ -182,6 +278,34 @@ async function runSafeMerge(cand: MergeCandidate) {
     message.error(reason instanceof Error ? reason.message : "安全合并失败");
   } finally {
     busyId.value = null;
+  }
+}
+
+async function runAiMerge() {
+  if (!detail.value || aiMerging.value || !aiMergeEnabled.value) return;
+  aiMerging.value = true;
+  aiResult.value = null;
+  try {
+    const res = await api.aiMergeSite(detail.value.source.source_type, detail.value.source.url_id, {
+      keyword: raceKeyword.value.trim() || "斗破",
+      verify: verifyBeforeMerge.value,
+      lock: lockOnPromote.value,
+    });
+    aiResult.value = res;
+    if (res.promoted) {
+      message.success(
+        res.verified
+          ? "L3 AI 诊断合并通过实测门禁并已晋升生效"
+          : "L3 AI 诊断合并已晋升生效",
+      );
+      await Promise.all([refreshDetail(), loadQueue()]);
+    } else {
+      message.warning(`L3 AI 合并未通过实测验收，已自动拦截：${res.probe_error || "验证失败"}`);
+    }
+  } catch (reason) {
+    message.error(reason instanceof Error ? reason.message : "L3 AI 诊断合并失败");
+  } finally {
+    aiMerging.value = false;
   }
 }
 
@@ -324,7 +448,16 @@ const columns = computed<DataTableColumns<MergeQueueItem>>(() => [
   },
 ]);
 
-onMounted(loadQueue);
+onMounted(() => {
+  void loadQueue();
+  void loadCapabilities();
+  const savedTaskId = sessionStorage.getItem(AUTO_TASK_STORAGE_KEY);
+  if (savedTaskId) {
+    void pollAutoTask(savedTaskId);
+  }
+});
+
+onBeforeUnmount(stopAutoPoll);
 </script>
 
 <template>
@@ -336,7 +469,7 @@ onMounted(loadQueue);
           <h1 class="head__title">合并中心</h1>
         </div>
         <p class="head__sub">
-          L0 语义去重保留同站多版本候选，保护已验证或锁定的生效规则不被覆盖；支持 L1 实测赛马、字段 Diff 对比与 L2 安全补全合并。
+          L0 语义去重保留同站多版本候选，保护已验证或锁定的生效规则不被覆盖；支持一键批量 L1/L2 自动收敛、字段 Diff 对比与 L3 AI 诊断合并（强制实测门禁）。
         </p>
       </div>
       <n-button size="small" :loading="loading" @click="loadQueue">
@@ -385,6 +518,67 @@ onMounted(loadQueue);
         仅看多版本冲突站点
       </n-checkbox>
       <n-button size="small" type="primary" @click="reloadQueue">查询</n-button>
+    </div>
+
+    <!-- 后台一键批量 L1/L2 自动赛马收敛条 -->
+    <div class="auto-bar">
+      <div class="auto-bar__controls">
+        <span class="auto-bar__label">批量收敛上限</span>
+        <n-input-number
+          v-model:value="autoLimit"
+          size="small"
+          :min="1"
+          :max="200"
+          :disabled="autoRunning"
+          class="auto-bar__limit"
+        />
+        <n-checkbox v-model:checked="autoRejectFailed" :disabled="autoRunning">
+          自动忽略赛马失败候选
+        </n-checkbox>
+        <n-checkbox v-model:checked="autoLockWinners" :disabled="autoRunning">
+          胜出后锁定防覆盖
+        </n-checkbox>
+        <n-button
+          size="small"
+          type="primary"
+          secondary
+          :loading="autoStarting || autoRunning"
+          :disabled="(summary?.conflict_sites ?? 0) === 0 && !autoRunning"
+          @click="startAutoMerge"
+        >
+          <template #icon><n-icon :component="FlashOutline" /></template>
+          {{ autoRunning ? "后台自动收敛中…" : "一键自动赛马收敛" }}
+        </n-button>
+      </div>
+      <div v-if="autoProgress" class="auto-bar__progress">
+        <div class="auto-bar__progress-head">
+          <span>
+            进度 {{ autoProgress.done }} / {{ autoProgress.total }}
+            <template v-if="autoProgress.detail"> · {{ autoProgress.detail }}</template>
+          </span>
+          <n-button
+            v-if="!autoRunning"
+            size="tiny"
+            quaternary
+            @click="autoProgress = null"
+          >
+            关闭
+          </n-button>
+        </div>
+        <n-progress
+          type="line"
+          :percentage="autoPercent"
+          :processing="autoRunning"
+          :status="
+            autoProgress.state === 'error'
+              ? 'error'
+              : autoProgress.state === 'done'
+                ? 'success'
+                : 'default'
+          "
+          :show-indicator="false"
+        />
+      </div>
     </div>
 
     <n-alert v-if="error" type="error" :show-icon="false">{{ error }}</n-alert>
@@ -464,17 +658,62 @@ onMounted(loadQueue);
                   <template #icon><n-icon :component="FlashOutline" /></template>
                   L1 并发赛马测试
                 </n-button>
+                <n-tooltip trigger="hover">
+                  <template #trigger>
+                    <n-button
+                      size="small"
+                      type="primary"
+                      secondary
+                      :loading="aiMerging"
+                      :disabled="!aiMergeEnabled || activeCandidates.length < 2 || racing"
+                      @click="runAiMerge"
+                    >
+                      <template #icon><n-icon :component="SparklesOutline" /></template>
+                      L3 AI 诊断合并
+                    </n-button>
+                  </template>
+                  {{
+                    aiMergeEnabled
+                      ? "结合各候选 L1 探测诊断由模型取长补短合成规则，并通过实测门禁后才晋升"
+                      : "尚未在后端 config.toml [llm] 中配置模型服务（api_key / base_url / model）"
+                  }}
+                </n-tooltip>
               </div>
             </div>
 
             <div class="wb-options">
               <n-checkbox v-model:checked="verifyBeforeMerge">
-                L2 安全补全合并前先跑实测验收（不通过自动放弃）
+                L2 / L3 合并前强制跑实测验收门禁（不通过自动放弃）
               </n-checkbox>
               <n-checkbox v-model:checked="lockOnPromote">
                 晋升 / 合并成功后自动锁定防覆盖
               </n-checkbox>
             </div>
+
+            <n-alert
+              v-if="aiResult"
+              :type="aiResult.promoted ? 'success' : 'warning'"
+              closable
+              class="ai-alert"
+              :title="
+                aiResult.promoted
+                  ? aiResult.verified
+                    ? 'L3 AI 诊断合并已通过实测验收并晋升生效'
+                    : 'L3 AI 诊断合并已晋升生效（未开启实测门禁）'
+                  : 'L3 AI 合并未通过实测门禁，已自动拦截（线上规则未受影响）'
+              "
+              @close="aiResult = null"
+            >
+              <div class="ai-alert__body">
+                <div><strong>合并思路：</strong>{{ aiResult.reason }}</div>
+                <div v-if="aiResult.probe_summary">
+                  <strong>实测结果：</strong>{{ aiResult.probe_summary }}（{{ aiResult.probe_elapsed_ms }} ms）
+                </div>
+                <div v-if="aiResult.probe_error">
+                  <strong>门禁拦截原因：</strong>[{{ aiResult.probe_stage || "verify" }}] {{ aiResult.probe_error }}
+                </div>
+              </div>
+            </n-alert>
 
             <!-- 字段级 Diff 对比矩阵 -->
             <section v-if="detail.diff_fields.length && activeCandidates.length >= 2" class="diff-box">
@@ -701,6 +940,57 @@ onMounted(loadQueue);
 .filters__query {
   flex: 1 1 220px;
   max-width: 340px;
+}
+
+.auto-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+.auto-bar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.auto-bar__label {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.auto-bar__limit {
+  width: 104px;
+}
+
+.auto-bar__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auto-bar__progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ai-alert {
+  margin-bottom: 16px;
+}
+
+.ai-alert__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
 }
 
 .site-cell {

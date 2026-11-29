@@ -300,3 +300,34 @@ export interface SafeMergeOut {
   probe_error: string;
   merged_rules: Record<string, unknown>;
 }
+
+export interface MergeCapabilities {
+  ai_merge_enabled: boolean;
+}
+
+export interface AiMergeOut {
+  ok: boolean;
+  promoted: boolean;
+  verified: boolean;
+  reason: string;
+  merged_candidate_id: number | null;
+  probe_stage: string;
+  probe_elapsed_ms: number;
+  probe_summary: string;
+  probe_error: string;
+  merged_rules: Record<string, unknown>;
+}
+
+export interface AutoMergeAccepted {
+  task_id: string;
+  queued: number;
+}
+
+export interface AutoMergeProgress {
+  task_id: string;
+  state: "running" | "done" | "error" | "cancelled" | string;
+  total: number;
+  done: number;
+  failed: number;
+  detail: string;
+}

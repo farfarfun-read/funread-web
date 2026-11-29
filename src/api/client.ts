@@ -1,10 +1,14 @@
 import type {
   AccountSummary,
+  AiMergeOut,
+  AutoMergeAccepted,
+  AutoMergeProgress,
   CollectReport,
   DeviceToken,
   DeviceTokenCreated,
   ManagedUser,
   MergeCandidate,
+  MergeCapabilities,
   MergeQueuePage,
   MergeRaceOut,
   MergeSiteDetail,
@@ -213,6 +217,7 @@ export const api = {
     }),
 
   // -------------------------------------------------------------- 合并中心（B 端）
+  mergeCapabilities: () => request<MergeCapabilities>("/merge/capabilities"),
   mergeQueue: (params: {
     source_type?: SourceType;
     q?: string;
@@ -257,6 +262,24 @@ export const api = {
       timeoutMs: 120_000,
       ...json(payload),
     }),
+  aiMergeSite: (
+    source_type: SourceType,
+    url_id: number,
+    payload: { keyword?: string; verify?: boolean; lock?: boolean } = {},
+  ) =>
+    request<AiMergeOut>(`/merge/${source_type}/${url_id}/ai-merge`, {
+      method: "POST",
+      timeoutMs: 180_000,
+      ...json(payload),
+    }),
+  startAutoMerge: (payload: {
+    source_type?: SourceType;
+    limit?: number;
+    keyword?: string;
+    reject_failed?: boolean;
+    lock_winners?: boolean;
+  }) => request<AutoMergeAccepted>("/merge/auto", { method: "POST", ...json(payload) }),
+  autoMergeProgress: (task_id: string) => request<AutoMergeProgress>(`/merge/auto/${task_id}`),
   lockMergeSite: (source_type: SourceType, url_id: number, locked: boolean) =>
     request<{ source_type: SourceType; url_id: number; manual_locked: boolean }>(
       `/merge/${source_type}/${url_id}/lock`,
