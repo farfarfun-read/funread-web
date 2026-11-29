@@ -225,12 +225,12 @@ onBeforeUnmount(stopPoll);
 
           <div class="entry-card__qr">
             <n-radio-group v-model:value="qrTarget" size="small">
-              <n-radio-button value="funread">FunRead App</n-radio-button>
+              <n-radio-button value="funread">FunRead</n-radio-button>
               <n-radio-button value="legado">开源阅读</n-radio-button>
               <n-radio-button value="raw">纯链接</n-radio-button>
             </n-radio-group>
             <div class="qr-frame">
-              <n-qr-code v-if="qrValue" :value="qrValue" :size="136" />
+              <n-qr-code v-if="qrValue" :value="qrValue" :size="140" :padding="0" type="svg" />
             </div>
             <span class="qr-hint">
               {{
@@ -381,7 +381,7 @@ onBeforeUnmount(stopPoll);
 
 .entry-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 236px;
+  grid-template-columns: minmax(0, 1fr) 268px;
   gap: 20px;
   padding: 18px;
   background: var(--surface-raised);
@@ -455,10 +455,19 @@ onBeforeUnmount(stopPoll);
 }
 
 .qr-frame {
-  padding: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
   background: #ffffff;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
+  line-height: 0;
+}
+
+.qr-frame :deep(.n-qr-code) {
+  box-sizing: content-box;
+  flex-shrink: 0;
 }
 
 .qr-hint {
