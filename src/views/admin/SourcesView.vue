@@ -247,7 +247,11 @@ async function pollCollectTask(taskId: string, sourceId: number, label: string):
     }
     clearSavedCollectTask();
     if (progress.state === "done") {
-      message.success(`${label}：${progress.detail || "采集完成"}`);
+      if (progress.failed > 0) {
+        message.warning(`${label}：${progress.detail || `采集完成，但有 ${progress.failed} 次异常`}`);
+      } else {
+        message.success(`${label}：${progress.detail || "采集完成"}`);
+      }
       void refresh();
     } else if (progress.state === "error") {
       message.error(`${label}：采集失败，${progress.detail || "未知错误"}`);
@@ -791,9 +795,14 @@ const columns = computed<DataTableColumns<Source>>(() => [
     sortOrder: sortOrder("consecutive_failures"),
     render: (row) => {
       if (row.last_error) {
+        const isPartial = row.consecutive_failures <= 0;
         return h(NTooltip, null, {
           trigger: () =>
-            h(NTag, { size: "small", type: "error" }, () => `失败 ${row.consecutive_failures} 次`),
+            h(
+              NTag,
+              { size: "small", type: isPartial ? "warning" : "error" },
+              () => (isPartial ? "部分异常" : `失败 ${row.consecutive_failures} 次`),
+            ),
           default: () => row.last_error,
         });
       }
@@ -935,7 +944,9 @@ onMounted(async () => {
             size="small"
             :type="
               collectTask.progress.state === 'done'
-                ? 'success'
+                ? collectTask.progress.failed > 0
+                  ? 'warning'
+                  : 'success'
                 : collectTask.progress.state === 'error'
                   ? 'error'
                   : 'info'
@@ -945,8 +956,10 @@ onMounted(async () => {
               collectTask.progress.state === "running"
                 ? "采集中"
                 : collectTask.progress.state === "done"
-                  ? "采集完成"
-                  : "采集失败"
+                  ? collectTask.progress.failed > 0
+                    ? `部分异常（${collectTask.progress.failed}）`
+                    : "采集完成"
+                  : "采集异常中止"
             }}
           </n-tag>
           <n-text strong>{{ collectTask.label }}</n-text>
