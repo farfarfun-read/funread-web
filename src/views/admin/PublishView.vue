@@ -24,7 +24,7 @@ const preview = ref<PublishPreview | null>(null);
 const loading = ref(false);
 const error = ref("");
 
-const qrTarget = ref<"funread" | "legado" | "raw">("funread");
+const qrTarget = ref<"raw" | "funread" | "legado">("raw");
 const maxItemsPerPart = ref(200);
 const forcePublish = ref(false);
 const cleanupLegacy = ref(false);
@@ -225,20 +225,20 @@ onBeforeUnmount(stopPoll);
 
           <div class="entry-card__qr">
             <n-radio-group v-model:value="qrTarget" size="small">
-              <n-radio-button value="funread">FunRead</n-radio-button>
-              <n-radio-button value="legado">开源阅读</n-radio-button>
-              <n-radio-button value="raw">纯链接</n-radio-button>
+              <n-radio-button value="raw">App 内扫码</n-radio-button>
+              <n-radio-button value="funread">系统·FunRead</n-radio-button>
+              <n-radio-button value="legado">系统·阅读</n-radio-button>
             </n-radio-group>
             <div class="qr-frame">
               <n-qr-code v-if="qrValue" :value="qrValue" :size="140" :padding="0" type="svg" />
             </div>
             <span class="qr-hint">
               {{
-                qrTarget === "funread"
-                  ? "FunRead App 扫码一键导入"
-                  : qrTarget === "legado"
-                    ? "开源「阅读」扫码一键导入"
-                    : "扫码获取 entry.json 地址"
+                qrTarget === "raw"
+                  ? "FunRead / 开源阅读「订阅源 → 扫码导入」通用"
+                  : qrTarget === "funread"
+                    ? "手机系统相机 / 浏览器扫码唤起 FunRead"
+                    : "手机系统相机 / 浏览器扫码唤起开源「阅读」"
               }}
             </span>
           </div>
@@ -381,7 +381,7 @@ onBeforeUnmount(stopPoll);
 
 .entry-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 268px;
+  grid-template-columns: minmax(0, 1fr) 296px;
   gap: 20px;
   padding: 18px;
   background: var(--surface-raised);
