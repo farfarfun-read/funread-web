@@ -8,6 +8,7 @@ import {
   LogOutOutline,
   MoonOutline,
   PeopleOutline,
+  RocketOutline,
   SunnyOutline,
 } from "@vicons/ionicons5";
 import { darkTheme, dateZhCN, zhCN } from "naive-ui";
@@ -56,6 +57,9 @@ async function logout() {
               </RouterLink>
               <RouterLink v-if="auth.isAdmin.value" :to="{ name: 'admin-pool' }" class="admin-nav__item">
                 <n-icon size="18"><LayersOutline /></n-icon><span>候选源池</span>
+              </RouterLink>
+              <RouterLink v-if="auth.isAdmin.value" :to="{ name: 'admin-publish' }" class="admin-nav__item">
+                <n-icon size="18"><RocketOutline /></n-icon><span>发布中心</span>
               </RouterLink>
               <RouterLink v-if="auth.isAdmin.value" :to="{ name: 'admin-users' }" class="admin-nav__item">
                 <n-icon size="18"><PeopleOutline /></n-icon><span>人员</span>

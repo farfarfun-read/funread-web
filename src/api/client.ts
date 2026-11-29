@@ -18,6 +18,9 @@ import type {
   PoolPage,
   PoolRules,
   PoolSource,
+  PublishPreview,
+  PublishTaskAccepted,
+  PublishTaskProgress,
   SafeMergeOut,
   ScanReport,
   SessionState,
@@ -287,4 +290,14 @@ export const api = {
     ),
   rejectMergeCandidate: (candidate_id: number) =>
     request<MergeCandidate>(`/merge/candidates/${candidate_id}/reject`, { method: "POST" }),
+
+  // -------------------------------------------------------------- 发布中心（B 端）
+  publishPreview: () => request<PublishPreview>("/publish/preview"),
+  startPublishSnapshot: (payload: {
+    force?: boolean;
+    cleanup_legacy?: boolean;
+    max_items_per_part?: number;
+  } = {}) => request<PublishTaskAccepted>("/publish/snapshot", { method: "POST", ...json(payload) }),
+  publishTaskProgress: (task_id: string) =>
+    request<PublishTaskProgress>(`/publish/tasks/${task_id}`),
 };

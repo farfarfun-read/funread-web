@@ -42,6 +42,12 @@ const routes: RouteRecordRaw[] = [
         meta: { admin: true, title: "候选源池" },
       },
       {
+        path: "publish",
+        name: "admin-publish",
+        component: () => import("../views/admin/PublishView.vue"),
+        meta: { admin: true, title: "发布中心" },
+      },
+      {
         path: "users",
         name: "admin-users",
         component: () => import("../views/admin/UsersView.vue"),

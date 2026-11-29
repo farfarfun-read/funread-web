@@ -331,3 +331,43 @@ export interface AutoMergeProgress {
   failed: number;
   detail: string;
 }
+
+// ---------------------------------------------------------------- 发布中心（B 端）
+
+export interface PublishBucket {
+  key: string;
+  source_type: SourceType;
+  subpath: string;
+  title: string;
+  description: string;
+  source_count: number;
+  part_count: number;
+  total_bytes: number;
+}
+
+export interface PublishPreview {
+  repo: string;
+  branch: string;
+  dist_dir: string;
+  entry_url: string;
+  portal_url: string;
+  mirrors: Record<string, string>;
+  github_configured: boolean;
+  total_book_sources: number;
+  total_rss_sources: number;
+  buckets: PublishBucket[];
+}
+
+export interface PublishTaskAccepted {
+  task_id: string;
+  state: string;
+}
+
+export interface PublishTaskProgress {
+  task_id: string;
+  state: "running" | "done" | "error" | "cancelled" | string;
+  total: number;
+  done: number;
+  failed: number;
+  detail: string;
+}

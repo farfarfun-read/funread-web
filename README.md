@@ -23,6 +23,9 @@
   - **直接导入 JSON**：支持粘贴或上传本地 Legado 书源 / RSS 源 JSON（单次最多 2000 条）并自动扫描；
   - **单源全链路调试**：内置 `搜索 → 书籍详情 → 目录解析 → 正文抽取` 四步实时调试面板，精确定位失效环节与耗时；
   - **批量测速与治理**：并发可用性测速、按最近测速结果一键启停、权重调节、规则 JSON 编辑与 RSS 规则 AI 优化。
+- **发布中心（`/admin/publish`）**：
+  - **静态分桶发布到 GitHub**：直接从治理后的 `reader_source_prefs` 按质量分桶切片（精选实测 / 人工锁定 / 发现 / 全量 / RSS），基于 SHA256 增量推送至 `farfarfun-read/funread-cache/dist/`；
+  - **永久订阅入口与自更新**：生成固定 `sourceUrl` 的 `entry.json`、纯 JSONPath 频道清单与双端兼容（`funread://` + `legado://`）移动端导入页，内置手机扫码导入二维码与版本过期自更新提示。
 - **首次初始化与认证闭环（`/admin/login`）**：空库部署支持在浏览器直接验证 `[auth] password` 并创建首个管理员账号；同时支持本地账号与 Casdoor OIDC 单点登录。
 - **人员与设备凭据（`/admin/users`、`/admin/devices`）**：管理员角色切换与账号启停；支持为 `funread-client`（含 OIDC 模式）签发和吊销长期 Bearer 设备 Token。
 
