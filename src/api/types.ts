@@ -13,9 +13,51 @@ export interface Source {
   last_success_at: string | null;
   increment_start: number | null;
   increment_stop: number | null;
+  increment_cursor: number | null;
   last_queried_at: string;
   created_at: string;
   updated_at: string;
+}
+
+export type IncrementalCollectMode =
+  | "incremental_and_history"
+  | "incremental_only"
+  | "history_only";
+
+export interface SourceCreatePayload {
+  url: string;
+  source_type?: SourceType | null;
+  increment_start?: number | null;
+  increment_stop?: number | null;
+}
+
+export interface SourceUpdatePayload {
+  enabled?: boolean;
+  increment_start?: number | null;
+  increment_stop?: number | null;
+  reset_increment_cursor?: boolean;
+}
+
+export interface SourceCollectAsyncPayload {
+  mode?: IncrementalCollectMode;
+  history_limit?: number;
+  max_new_ids?: number;
+  max_consecutive_misses?: number;
+}
+
+export interface SourceCollectTaskAccepted {
+  task_id: string;
+  source_id: number;
+  state: "running" | "done" | "error" | "cancelled";
+}
+
+export interface SourceCollectTaskProgress {
+  task_id: string;
+  state: "running" | "done" | "error" | "cancelled";
+  total: number;
+  done: number;
+  failed: number;
+  detail: string;
 }
 
 export interface SourceSummary {

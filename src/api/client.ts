@@ -25,10 +25,15 @@ import type {
   ScanReport,
   SessionState,
   Source,
+  SourceCollectAsyncPayload,
+  SourceCollectTaskAccepted,
+  SourceCollectTaskProgress,
+  SourceCreatePayload,
   SourcePage,
   SourceTestAccepted,
   SourceTestProgress,
   SourceType,
+  SourceUpdatePayload,
 } from "./types";
 
 type Params = Record<string, string | number | boolean | null | undefined>;
@@ -119,15 +124,28 @@ export const api = {
   // -------------------------------------------------------------- 采集源（B 端）
   listSources: (params: Params) => request<SourcePage>("/sources", { params }),
   supportedSourceTypes: () => request<SourceType[]>("/sources/supported"),
-  createSource: (url: string) =>
-    request<Source>("/sources", { method: "POST", ...json({ url }) }),
-  updateSource: (id: number, enabled: boolean) =>
-    request<Source>(`/sources/${id}`, { method: "PATCH", ...json({ enabled }) }),
+  createSource: (payload: string | SourceCreatePayload) =>
+    request<Source>("/sources", {
+      method: "POST",
+      ...json(typeof payload === "string" ? { url: payload } : payload),
+    }),
+  updateSource: (id: number, patch: boolean | SourceUpdatePayload) =>
+    request<Source>(`/sources/${id}`, {
+      method: "PATCH",
+      ...json(typeof patch === "boolean" ? { enabled: patch } : patch),
+    }),
   deleteSource: (id: number) => request<void>(`/sources/${id}`, { method: "DELETE" }),
   resetSourceCursor: (id: number) =>
     request<void>(`/sources/${id}/reset-cursor`, { method: "POST" }),
   collectSource: (id: number) =>
     request<CollectReport>(`/sources/${id}/collect`, { method: "POST" }),
+  startCollectSourceAsync: (id: number, payload: SourceCollectAsyncPayload = {}) =>
+    request<SourceCollectTaskAccepted>(`/sources/${id}/collect-async`, {
+      method: "POST",
+      ...json(payload),
+    }),
+  sourceCollectProgress: (task_id: string) =>
+    request<SourceCollectTaskProgress>(`/sources/collect-tasks/${task_id}`),
 
   // -------------------------------------------------------------- 账户、设备凭据与人员管理
   me: () => request<SessionState>("/auth/me"),

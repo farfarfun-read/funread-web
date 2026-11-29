@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
  * 采集源管理：统一采用 Naive UI `NDataTable` + 服务端分页/排序/筛选，与候选源池保持一致。
+ * 支持普通单 URL 采集源与 `{id}` 自增模板采集源（两阶段：先追增量、再倒序回刷历史）。
  */
 import {
   AddOutline,
@@ -25,9 +26,56 @@ import {
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api } from "../../api/client";
-import type { Source, SourceSummary, SourceType } from "../../api/types";
+import type {
+  IncrementalCollectMode,
+  Source,
+  SourceCollectTaskProgress,
+  SourceSummary,
+  SourceType,
+} from "../../api/types";
 import { useOperationQueue } from "../../composables/useOperationQueue";
 import { formatTime, fromNow, SOURCE_TYPE_LABEL } from "../../utils/display";
+
+interface TemplatePreset {
+  label: string;
+  url: string;
+  source_type: SourceType;
+  increment_start: number;
+  increment_stop: number;
+}
+
+const YCKCEO_PRESETS: TemplatePreset[] = [
+  {
+    label: "源仓库·书源",
+    url: "https://www.yckceo.com/yuedu/shuyuan/json/id/{id}.json",
+    source_type: "book",
+    increment_start: 0,
+    increment_stop: 7808,
+  },
+  {
+    label: "源仓库·书源合集",
+    url: "https://www.yckceo.com/yuedu/shuyuans/json/id/{id}.json",
+    source_type: "book",
+    increment_start: 0,
+    increment_stop: 1268,
+  },
+  {
+    label: "源仓库·订阅源",
+    url: "https://www.yckceo.com/yuedu/rss/json/id/{id}.json",
+    source_type: "rss",
+    increment_start: 0,
+    increment_stop: 884,
+  },
+  {
+    label: "源仓库·订阅合集",
+    url: "https://www.yckceo.com/yuedu/rsss/json/id/{id}.json",
+    source_type: "rss",
+    increment_start: 0,
+    increment_stop: 200,
+  },
+];
+
+const COLLECT_TASK_STORAGE_KEY = "funread.sources.collectTask";
 
 const message = useMessage();
 const dialog = useDialog();
@@ -63,6 +111,33 @@ const summary = computed<SourceSummary>(() => {
     total_rules: items.value.reduce((acc, s) => acc + Math.max(0, s.source_count), 0),
   };
 });
+
+function isIncremental(source: Source): boolean {
+  return (
+    source.url.includes("{id}") &&
+    source.increment_start !== null &&
+    source.increment_stop !== null
+  );
+}
+
+function incrementalBadgeText(source: Source): string {
+  const start = source.increment_start ?? 0;
+  const stop = source.increment_stop ?? 0;
+  if (source.increment_cursor === null) {
+    return `自增 ${start} ~ ${stop} · 待回刷`;
+  }
+  if (source.increment_cursor <= start) {
+    return `自增 ${start} ~ ${stop} · 历史已完成`;
+  }
+  return `自增 ${start} ~ ${stop} · 回刷游标 ${source.increment_cursor}`;
+}
+
+function sampleHref(source: Source): string {
+  if (!source.url.includes("{id}")) return source.url;
+  const start = source.increment_start ?? 0;
+  const stop = source.increment_stop ?? start + 1;
+  return source.url.replace("{id}", String(Math.max(start, stop - 1)));
+}
 
 let searchTimer: number | undefined;
 let loadVersion = 0;
@@ -118,8 +193,81 @@ watch(sourceQuery, () => {
   searchTimer = window.setTimeout(reload, 240);
 });
 
+// --------------------------------------------------------------- 异步采集任务进度条
+const collectTask = ref<{
+  taskId: string;
+  sourceId: number;
+  label: string;
+  progress: SourceCollectTaskProgress;
+} | null>(null);
+let collectPollTimer: ReturnType<typeof setTimeout> | null = null;
+
+const collectPercent = computed(() => {
+  const prog = collectTask.value?.progress;
+  if (!prog) return 0;
+  if (prog.state === "done") return 100;
+  if (prog.total <= 0) return 0;
+  return Math.min(99, Math.round((prog.done / prog.total) * 100));
+});
+
+function stopCollectPoll(): void {
+  if (collectPollTimer !== null) {
+    clearTimeout(collectPollTimer);
+    collectPollTimer = null;
+  }
+}
+
+function saveCollectTask(taskId: string, sourceId: number, label: string): void {
+  try {
+    sessionStorage.setItem(
+      COLLECT_TASK_STORAGE_KEY,
+      JSON.stringify({ taskId, sourceId, label }),
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+function clearSavedCollectTask(): void {
+  try {
+    sessionStorage.removeItem(COLLECT_TASK_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+async function pollCollectTask(taskId: string, sourceId: number, label: string): Promise<void> {
+  stopCollectPoll();
+  try {
+    const progress = await api.sourceCollectProgress(taskId);
+    collectTask.value = { taskId, sourceId, label, progress };
+    if (progress.state === "running") {
+      collectPollTimer = setTimeout(() => void pollCollectTask(taskId, sourceId, label), 900);
+      return;
+    }
+    clearSavedCollectTask();
+    if (progress.state === "done") {
+      message.success(`${label}：${progress.detail || "采集完成"}`);
+      void refresh();
+    } else if (progress.state === "error") {
+      message.error(`${label}：采集失败，${progress.detail || "未知错误"}`);
+      void refresh();
+    }
+  } catch {
+    clearSavedCollectTask();
+    collectTask.value = null;
+  }
+}
+
+function dismissCollectBanner(): void {
+  stopCollectPoll();
+  clearSavedCollectTask();
+  collectTask.value = null;
+}
+
 onBeforeUnmount(() => {
   if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+  stopCollectPoll();
 });
 
 function sortOrder(key: string): "ascend" | "descend" | false {
@@ -159,10 +307,30 @@ function toggleAll(checked: boolean): void {
   selectedIds.value = checked ? items.value.map((s) => s.id) : [];
 }
 
+// --------------------------------------------------------------- 登记采集源
 const showCreate = ref(false);
 const creating = ref(false);
 const newUrl = ref("");
+const newSourceType = ref<SourceType | null>(null);
+const newIncrementStart = ref<number | null>(0);
+const newIncrementStop = ref<number | null>(1000);
 const supported = ref<SourceType[]>([]);
+
+const isCreatingTemplate = computed(() => newUrl.value.includes("{id}"));
+
+function applyPreset(preset: TemplatePreset): void {
+  newUrl.value = preset.url;
+  newSourceType.value = preset.source_type;
+  newIncrementStart.value = preset.increment_start;
+  newIncrementStop.value = preset.increment_stop;
+}
+
+function resetCreateForm(): void {
+  newUrl.value = "";
+  newSourceType.value = null;
+  newIncrementStart.value = 0;
+  newIncrementStop.value = 1000;
+}
 
 async function create(): Promise<void> {
   const url = newUrl.value.trim();
@@ -170,17 +338,134 @@ async function create(): Promise<void> {
     message.warning("请填写采集源地址");
     return;
   }
+  if (isCreatingTemplate.value) {
+    if (
+      newIncrementStart.value === null ||
+      newIncrementStop.value === null ||
+      newIncrementStart.value >= newIncrementStop.value
+    ) {
+      message.warning("自增模板的起始 ID 必须小于结束 ID");
+      return;
+    }
+  }
   creating.value = true;
   try {
-    await api.createSource(url);
-    message.success("已登记");
+    await api.createSource(
+      isCreatingTemplate.value
+        ? {
+            url,
+            source_type: newSourceType.value,
+            increment_start: newIncrementStart.value,
+            increment_stop: newIncrementStop.value,
+          }
+        : {
+            url,
+            source_type: newSourceType.value,
+          },
+    );
+    message.success(
+      isCreatingTemplate.value ? "已登记自增模板采集源，点击“采集”即可增量追新并回刷历史" : "已登记",
+    );
     showCreate.value = false;
-    newUrl.value = "";
+    resetCreateForm();
     await refresh();
   } catch (reason) {
     message.error(reason instanceof Error ? reason.message : String(reason));
   } finally {
     creating.value = false;
+  }
+}
+
+// --------------------------------------------------------------- 编辑自增范围
+const showEditRange = ref(false);
+const editingSource = ref<Source | null>(null);
+const editStart = ref<number | null>(0);
+const editStop = ref<number | null>(100);
+const editResetCursor = ref(false);
+const savingRange = ref(false);
+
+function openEditRange(source: Source): void {
+  editingSource.value = source;
+  editStart.value = source.increment_start ?? 0;
+  editStop.value = source.increment_stop ?? 100;
+  editResetCursor.value = false;
+  showEditRange.value = true;
+}
+
+async function saveEditRange(): Promise<void> {
+  const target = editingSource.value;
+  if (!target) return;
+  if (editStart.value === null || editStop.value === null || editStart.value >= editStop.value) {
+    message.warning("起始 ID 必须小于结束 ID");
+    return;
+  }
+  savingRange.value = true;
+  try {
+    const updated = await api.updateSource(target.id, {
+      increment_start: editStart.value,
+      increment_stop: editStop.value,
+      reset_increment_cursor: editResetCursor.value,
+    });
+    patchSource(target.id, updated);
+    message.success("已更新自增范围");
+    showEditRange.value = false;
+  } catch (reason) {
+    message.error(reason instanceof Error ? reason.message : String(reason));
+  } finally {
+    savingRange.value = false;
+  }
+}
+
+// --------------------------------------------------------------- 两阶段自增采集弹窗
+const showCollectModal = ref(false);
+const collectingSource = ref<Source | null>(null);
+const collectMode = ref<IncrementalCollectMode>("incremental_and_history");
+const collectHistoryLimit = ref<number>(200);
+const collectMaxNewIds = ref<number>(500);
+const collectMaxMisses = ref<number>(30);
+const startingAsyncCollect = ref(false);
+
+function openCollectModal(source: Source): void {
+  collectingSource.value = source;
+  collectMode.value = "incremental_and_history";
+  collectHistoryLimit.value = 200;
+  collectMaxNewIds.value = 500;
+  collectMaxMisses.value = 30;
+  showCollectModal.value = true;
+}
+
+async function startIncrementalCollect(): Promise<void> {
+  const target = collectingSource.value;
+  if (!target) return;
+  startingAsyncCollect.value = true;
+  try {
+    const accepted = await api.startCollectSourceAsync(target.id, {
+      mode: collectMode.value,
+      history_limit: collectHistoryLimit.value,
+      max_new_ids: collectMaxNewIds.value,
+      max_consecutive_misses: collectMaxMisses.value,
+    });
+    const label = sourceLabel(target);
+    showCollectModal.value = false;
+    saveCollectTask(accepted.task_id, target.id, label);
+    collectTask.value = {
+      taskId: accepted.task_id,
+      sourceId: target.id,
+      label,
+      progress: {
+        task_id: accepted.task_id,
+        state: accepted.state,
+        total: 1,
+        done: 0,
+        failed: 0,
+        detail: "已启动后台两阶段采集…",
+      },
+    };
+    void pollCollectTask(accepted.task_id, target.id, label);
+  } catch (reason) {
+    message.error(reason instanceof Error ? reason.message : String(reason));
+  } finally {
+    startingAsyncCollect.value = false;
   }
 }
 
@@ -201,7 +486,13 @@ const queue = useOperationQueue({
 
 function sourceLabel(source: Source): string {
   try {
-    return new URL(source.url).hostname;
+    const u = new URL(source.url.replace("{id}", "0"));
+    if (source.url.includes("{id}")) {
+      const segs = u.pathname.split("/").filter(Boolean);
+      const hint = segs.slice(0, 2).join("/");
+      return hint ? `${u.hostname}/${hint}` : u.hostname;
+    }
+    return u.hostname;
   } catch {
     return source.url;
   }
@@ -215,7 +506,43 @@ function hasPending(source: Source, kind: OperationKind): boolean {
   return queue.hasPending(`${kind}:${source.id}`);
 }
 
+function isRunningAsyncCollect(source: Source): boolean {
+  return (
+    collectTask.value?.sourceId === source.id &&
+    collectTask.value.progress.state === "running"
+  );
+}
+
+function onCollectClick(source: Source): void {
+  if (isIncremental(source)) {
+    openCollectModal(source);
+    return;
+  }
+  queueCollect(source);
+}
+
 function queueCollect(source: Source): boolean {
+  if (isIncremental(source)) {
+    // 批量选中时也走后台两阶段增量+历史回刷，避免阻塞请求
+    return queue.enqueue({
+      key: `collect:${source.id}`,
+      label: "两阶段采集",
+      resourceId: source.id,
+      resourceLabel: sourceLabel(source),
+      run: async () => {
+        const accepted = await api.startCollectSourceAsync(source.id, {
+          mode: "incremental_and_history",
+          history_limit: 200,
+          max_new_ids: 500,
+          max_consecutive_misses: 30,
+        });
+        const label = sourceLabel(source);
+        saveCollectTask(accepted.task_id, source.id, label);
+        void pollCollectTask(accepted.task_id, source.id, label);
+        return "已提交后台任务";
+      },
+    });
+  }
   return queue.enqueue({
     key: `collect:${source.id}`,
     label: "采集",
@@ -261,7 +588,7 @@ function queueToggle(source: Source, enabled: boolean): boolean {
 function queueResetCursor(source: Source): boolean {
   return queue.enqueue({
     key: `reset-cursor:${source.id}`,
-    label: "重置刷新时间",
+    label: "重置游标与时间",
     resourceId: source.id,
     resourceLabel: sourceLabel(source),
     run: async () => {
@@ -270,6 +597,7 @@ function queueResetCursor(source: Source): boolean {
         last_queried_at: "2000-01-01T00:00:00",
         consecutive_failures: 0,
         last_error: null,
+        increment_cursor: null,
       });
       return undefined;
     },
@@ -278,8 +606,10 @@ function queueResetCursor(source: Source): boolean {
 
 function confirmResetCursor(source: Source): void {
   dialog.warning({
-    title: "重置刷新时间",
-    content: `确定重置 ${sourceLabel(source)}？已有源数据不会删除，下次管线会重新采集。`,
+    title: "重置刷新时间与回刷游标",
+    content: isIncremental(source)
+      ? `确定重置 ${sourceLabel(source)}？已有源数据不会删除，历史回刷游标将重置为从最新上界重新开始。`
+      : `确定重置 ${sourceLabel(source)}？已有源数据不会删除，下次管线会重新采集。`,
     positiveText: "重置",
     negativeText: "取消",
     onPositiveClick: () => {
@@ -314,14 +644,28 @@ function confirmRemove(source: Source): void {
   });
 }
 
-const rowMenuOptions: DropdownOption[] = [
+function rowMenuOptionsFor(source: Source): DropdownOption[] {
+  const options: DropdownOption[] = [];
+  if (isIncremental(source)) {
+    options.push({ label: "编辑自增范围", key: "edit-range" });
+  }
+  options.push(
+    { label: isIncremental(source) ? "重置回刷游标" : "重置刷新时间", key: "reset-cursor" },
+    { type: "divider", key: "divider" },
+    { label: "删除", key: "delete" },
+  );
+  return options;
+}
+
+const bulkMenuOptions: DropdownOption[] = [
   { label: "重置刷新时间", key: "reset-cursor" },
   { type: "divider", key: "divider" },
   { label: "删除", key: "delete" },
 ];
 
 function onRowMenuSelect(key: string, source: Source): void {
-  if (key === "reset-cursor") confirmResetCursor(source);
+  if (key === "edit-range") openEditRange(source);
+  else if (key === "reset-cursor") confirmResetCursor(source);
   else if (key === "delete") confirmRemove(source);
 }
 
@@ -380,23 +724,44 @@ const columns = computed<DataTableColumns<Source>>(() => [
   {
     title: "采集源地址",
     key: "url",
-    minWidth: 260,
-    ellipsis: { tooltip: true },
+    minWidth: 300,
     sorter: true,
     sortOrder: sortOrder("url"),
     render: (row) =>
-      h(
-        NButton,
-        {
-          text: true,
-          tag: "a",
-          href: row.url,
-          target: "_blank",
-          rel: "noopener noreferrer",
-          class: "source-link",
-        },
-        () => row.url,
-      ),
+      h("div", { class: "source-url-cell" }, [
+        h(
+          NButton,
+          {
+            text: true,
+            tag: "a",
+            href: sampleHref(row),
+            target: "_blank",
+            rel: "noopener noreferrer",
+            class: "source-link",
+            title: row.url,
+          },
+          () => row.url,
+        ),
+        ...(isIncremental(row)
+          ? [
+              h(
+                NTag,
+                {
+                  size: "tiny",
+                  bordered: false,
+                  type:
+                    row.increment_cursor !== null &&
+                    row.increment_start !== null &&
+                    row.increment_cursor <= row.increment_start
+                      ? "success"
+                      : "info",
+                  class: "incremental-tag",
+                },
+                () => incrementalBadgeText(row),
+              ),
+            ]
+          : []),
+      ]),
   },
   {
     title: "源数量",
@@ -463,8 +828,8 @@ const columns = computed<DataTableColumns<Source>>(() => [
           NButton,
           {
             size: "tiny",
-            loading: hasPending(row, "collect"),
-            onClick: () => queueCollect(row),
+            loading: hasPending(row, "collect") || isRunningAsyncCollect(row),
+            onClick: () => onCollectClick(row),
           },
           () => "采集",
         ),
@@ -472,7 +837,7 @@ const columns = computed<DataTableColumns<Source>>(() => [
           NDropdown,
           {
             trigger: "click",
-            options: rowMenuOptions,
+            options: rowMenuOptionsFor(row),
             onSelect: (key: string) => onRowMenuSelect(key, row),
           },
           {
@@ -504,6 +869,17 @@ onMounted(async () => {
   } catch {
     // The type hint is secondary; list management remains available.
   }
+  try {
+    const raw = sessionStorage.getItem(COLLECT_TASK_STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as { taskId: string; sourceId: number; label: string };
+      if (saved.taskId) {
+        void pollCollectTask(saved.taskId, saved.sourceId, saved.label || `#${saved.sourceId}`);
+      }
+    }
+  } catch {
+    // Ignore invalid stored state.
+  }
 });
 </script>
 
@@ -515,7 +891,9 @@ onMounted(async () => {
           <n-icon size="22" color="var(--accent)"><CloudUploadOutline /></n-icon>
           <n-h2 class="title">采集源</n-h2>
         </n-space>
-        <p class="head__sub">管理书源与订阅源列表 URL，定时或手动拉取规则进入候选源池。</p>
+        <p class="head__sub">
+          管理书源与订阅源列表 URL 及 `{id}` 自增模板仓库，支持先追增量、再倒序回刷历史。
+        </p>
       </div>
       <n-space>
         <n-button size="small" :loading="loading" @click="refresh">
@@ -547,6 +925,57 @@ onMounted(async () => {
         <span class="stat__value">{{ summary.total_rules.toLocaleString() }}</span>
         <span class="stat__label">累计规则数</span>
       </div>
+    </div>
+
+    <!-- 后台两阶段采集实时进度条 -->
+    <div v-if="collectTask" class="collect-banner mb">
+      <div class="collect-banner__head">
+        <n-space align="center" :size="8">
+          <n-tag
+            size="small"
+            :type="
+              collectTask.progress.state === 'done'
+                ? 'success'
+                : collectTask.progress.state === 'error'
+                  ? 'error'
+                  : 'info'
+            "
+          >
+            {{
+              collectTask.progress.state === "running"
+                ? "采集中"
+                : collectTask.progress.state === "done"
+                  ? "采集完成"
+                  : "采集失败"
+            }}
+          </n-tag>
+          <n-text strong>{{ collectTask.label }}</n-text>
+        </n-space>
+        <n-button
+          v-if="collectTask.progress.state !== 'running'"
+          size="tiny"
+          quaternary
+          @click="dismissCollectBanner"
+        >
+          关闭
+        </n-button>
+      </div>
+      <n-progress
+        type="line"
+        :percentage="collectPercent"
+        :processing="collectTask.progress.state === 'running'"
+        :status="
+          collectTask.progress.state === 'error'
+            ? 'error'
+            : collectTask.progress.state === 'done'
+              ? 'success'
+              : 'default'
+        "
+        :height="8"
+      />
+      <n-text depth="3" class="collect-banner__detail">
+        {{ collectTask.progress.detail || "正在执行采集任务…" }}
+      </n-text>
     </div>
 
     <div class="filter-row mb">
@@ -581,7 +1010,7 @@ onMounted(async () => {
         <n-button size="tiny" @click="queueSelected('collect')">采集</n-button>
         <n-button size="tiny" @click="queueSelected('enable')">启用</n-button>
         <n-button size="tiny" @click="queueSelected('disable')">停用</n-button>
-        <n-dropdown trigger="click" :options="rowMenuOptions" @select="onBulkMenuSelect">
+        <n-dropdown trigger="click" :options="bulkMenuOptions" @select="onBulkMenuSelect">
           <n-button size="tiny">
             更多
             <template #icon><n-icon><EllipsisHorizontalOutline /></n-icon></template>
@@ -647,9 +1076,12 @@ onMounted(async () => {
           <span class="mobile-source__name">{{ sourceLabel(source) }}</span>
           <n-tag size="small" :bordered="false">{{ SOURCE_TYPE_LABEL[source.source_type] }}</n-tag>
         </div>
-        <a class="mobile-source__url" :href="source.url" target="_blank" rel="noopener noreferrer">
+        <a class="mobile-source__url" :href="sampleHref(source)" target="_blank" rel="noopener noreferrer">
           {{ source.url }}
         </a>
+        <div v-if="isIncremental(source)" class="mobile-source__meta">
+          <n-tag size="tiny" type="info" :bordered="false">{{ incrementalBadgeText(source) }}</n-tag>
+        </div>
         <div class="mobile-source__meta">
           <span>{{ source.source_count < 0 ? "待采集" : `${source.source_count.toLocaleString()} 条规则` }}</span>
           <span>{{ fromNow(source.last_queried_at) }}</span>
@@ -664,10 +1096,18 @@ onMounted(async () => {
             @update:value="(enabled: boolean) => queueToggle(source, enabled)"
           />
           <span class="mobile-source__spacer" />
-          <n-button size="small" :loading="hasPending(source, 'collect')" @click="queueCollect(source)">
+          <n-button
+            size="small"
+            :loading="hasPending(source, 'collect') || isRunningAsyncCollect(source)"
+            @click="onCollectClick(source)"
+          >
             采集
           </n-button>
-          <n-dropdown trigger="click" :options="rowMenuOptions" @select="(key: string) => onRowMenuSelect(key, source)">
+          <n-dropdown
+            trigger="click"
+            :options="rowMenuOptionsFor(source)"
+            @select="(key: string) => onRowMenuSelect(key, source)"
+          >
             <n-button size="small" quaternary circle :aria-label="`${sourceLabel(source)} 更多操作`">
               <template #icon><n-icon><EllipsisHorizontalOutline /></n-icon></template>
             </n-button>
@@ -689,21 +1129,185 @@ onMounted(async () => {
       @update:page-size="setSize"
     />
 
+    <!-- 登记采集源弹窗（支持单 URL 与 {id} 自增模板预设） -->
     <n-modal v-model:show="showCreate" preset="card" title="登记采集源" class="create-modal">
-      <n-form-item label="采集源地址" :show-feedback="false">
+      <div class="preset-bar">
+        <n-text depth="3" class="preset-label">快速填充源仓库自增模板：</n-text>
+        <n-space :size="6" wrap>
+          <n-button
+            v-for="preset in YCKCEO_PRESETS"
+            :key="preset.url"
+            size="tiny"
+            secondary
+            @click="applyPreset(preset)"
+          >
+            {{ preset.label }}
+          </n-button>
+        </n-space>
+      </div>
+
+      <n-form-item label="采集源地址（支持 {id} 自增模板）" :show-feedback="false" class="modal-field">
         <n-input
           v-model:value.trim="newUrl"
-          placeholder="https://example.com/sources.json"
+          placeholder="https://example.com/sources.json 或 .../id/{id}.json"
           @keyup.enter="create"
         />
       </n-form-item>
-      <n-text depth="3" class="hint">
-        类型会按内容自动识别。当前支持：{{ supported.map((type) => SOURCE_TYPE_LABEL[type]).join("、") || "加载中…" }}
+
+      <div v-if="isCreatingTemplate" class="template-fields">
+        <n-form-item label="源类型" :show-feedback="false" class="modal-field">
+          <n-select
+            v-model:value="newSourceType"
+            :options="sourceTypeOptions"
+            clearable
+            placeholder="推荐显式指定（留空将自动探测样本）"
+          />
+        </n-form-item>
+        <div class="range-grid">
+          <n-form-item label="起始 ID（含）" :show-feedback="false">
+            <n-input-number v-model:value="newIncrementStart" :min="0" :precision="0" class="full-w" />
+          </n-form-item>
+          <n-form-item label="结束 ID（不含，增量起点）" :show-feedback="false">
+            <n-input-number v-model:value="newIncrementStop" :min="1" :precision="0" class="full-w" />
+          </n-form-item>
+        </div>
+        <n-text depth="3" class="hint">
+          两阶段策略：每次采集默认先从结束 ID 向上追新（遇到连续空洞自动早停并推进上界），再倒序向起始 ID 回刷历史，支持断点续刷。
+        </n-text>
+      </div>
+
+      <n-text v-else depth="3" class="hint">
+        普通单 URL 会按内容自动识别类型。当前支持：{{
+          supported.map((type) => SOURCE_TYPE_LABEL[type]).join("、") || "加载中…"
+        }}
       </n-text>
+
       <template #footer>
         <n-space justify="end">
           <n-button size="small" @click="showCreate = false">取消</n-button>
           <n-button size="small" type="primary" :loading="creating" @click="create">登记</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 编辑自增范围弹窗 -->
+    <n-modal v-model:show="showEditRange" preset="card" title="编辑自增范围" class="create-modal">
+      <n-text v-if="editingSource" depth="3" class="modal-sub">
+        {{ editingSource.url }}
+      </n-text>
+      <div class="range-grid">
+        <n-form-item label="起始 ID（含）" :show-feedback="false">
+          <n-input-number v-model:value="editStart" :min="0" :precision="0" class="full-w" />
+        </n-form-item>
+        <n-form-item label="结束 ID（不含）" :show-feedback="false">
+          <n-input-number v-model:value="editStop" :min="1" :precision="0" class="full-w" />
+        </n-form-item>
+      </div>
+      <div class="modal-check">
+        <n-checkbox v-model:checked="editResetCursor">
+          同时重置历史回刷游标（下次从最新结束 ID 重新倒序回刷）
+        </n-checkbox>
+      </div>
+      <template #footer>
+        <n-space justify="end">
+          <n-button size="small" @click="showEditRange = false">取消</n-button>
+          <n-button size="small" type="primary" :loading="savingRange" @click="saveEditRange">
+            保存
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 自增模板两阶段采集参数弹窗 -->
+    <n-modal
+      v-model:show="showCollectModal"
+      preset="card"
+      title="两阶段采集（增量优先 + 历史回刷）"
+      class="create-modal"
+    >
+      <template v-if="collectingSource">
+        <n-text depth="3" class="modal-sub">{{ collectingSource.url }}</n-text>
+        <div class="mb-sm">
+          <n-tag size="small" type="info" :bordered="false">
+            {{ incrementalBadgeText(collectingSource) }}
+          </n-tag>
+        </div>
+
+        <n-form-item label="采集模式" :show-feedback="false" class="modal-field">
+          <n-radio-group v-model:value="collectMode">
+            <n-space vertical :size="6">
+              <n-radio value="incremental_and_history">
+                先追增量 + 倒序回刷历史（推荐）
+              </n-radio>
+              <n-radio value="incremental_only">
+                仅追增量（从当前上界向上探测最新 ID）
+              </n-radio>
+              <n-radio value="history_only">
+                仅回刷历史（从当前游标倒序向起始 ID 回补）
+              </n-radio>
+            </n-space>
+          </n-radio-group>
+        </n-form-item>
+
+        <div class="range-grid modal-field">
+          <n-form-item
+            v-if="collectMode !== 'incremental_only'"
+            label="单次回刷 ID 数量（0=全部）"
+            :show-feedback="false"
+          >
+            <n-input-number
+              v-model:value="collectHistoryLimit"
+              :min="0"
+              :max="50000"
+              :step="100"
+              :precision="0"
+              class="full-w"
+            />
+          </n-form-item>
+          <n-form-item
+            v-if="collectMode !== 'history_only'"
+            label="连续空洞早停阈值"
+            :show-feedback="false"
+          >
+            <n-input-number
+              v-model:value="collectMaxMisses"
+              :min="1"
+              :max="500"
+              :step="10"
+              :precision="0"
+              class="full-w"
+            />
+          </n-form-item>
+        </div>
+
+        <n-form-item
+          v-if="collectMode !== 'history_only'"
+          label="增量探测最大步数"
+          :show-feedback="false"
+          class="modal-field"
+        >
+          <n-input-number
+            v-model:value="collectMaxNewIds"
+            :min="1"
+            :max="5000"
+            :step="100"
+            :precision="0"
+            class="full-w"
+          />
+        </n-form-item>
+      </template>
+
+      <template #footer>
+        <n-space justify="end">
+          <n-button size="small" @click="showCollectModal = false">取消</n-button>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="startingAsyncCollect"
+            @click="startIncrementalCollect"
+          >
+            开始后台采集
+          </n-button>
         </n-space>
       </template>
     </n-modal>
@@ -718,6 +1322,10 @@ onMounted(async () => {
 .head,
 .mb {
   margin-bottom: 16px;
+}
+
+.mb-sm {
+  margin-bottom: 10px;
 }
 
 .head__left {
@@ -776,6 +1384,27 @@ onMounted(async () => {
   color: var(--danger);
 }
 
+.collect-banner {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+.collect-banner__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.collect-banner__detail {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .type-filter {
   width: 140px;
 }
@@ -821,11 +1450,23 @@ onMounted(async () => {
 }
 
 .source-table {
-  min-width: 960px;
+  min-width: 980px;
 }
 
 .source-table :deep(tr.row-failing td:first-child) {
   box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.source-url-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.incremental-tag {
+  font-variant-numeric: tabular-nums;
 }
 
 :deep(.source-id) {
@@ -834,6 +1475,8 @@ onMounted(async () => {
 
 :deep(.source-link) {
   max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .empty {
@@ -846,7 +1489,50 @@ onMounted(async () => {
 }
 
 .create-modal {
-  width: min(520px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
+}
+
+.preset-bar {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+}
+
+.preset-label {
+  font-size: 12px;
+}
+
+.modal-field {
+  margin-bottom: 12px;
+}
+
+.modal-sub {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.modal-check {
+  margin-top: 12px;
+}
+
+.template-fields {
+  margin-top: 4px;
+}
+
+.range-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.full-w {
+  width: 100%;
 }
 
 .hint {
@@ -928,6 +1614,9 @@ onMounted(async () => {
   }
   .filter-count {
     margin-left: 0;
+  }
+  .range-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
