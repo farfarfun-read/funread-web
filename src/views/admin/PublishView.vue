@@ -252,8 +252,9 @@ onBeforeUnmount(stopPoll);
             :show-icon="false"
             class="config-warn"
           >
-            当前后端尚未检测到可用的 GitHub 发布凭证。请安装 <code>funread[publish]</code>，并在
-            <code>config.toml</code> 的 <code>[publish]</code> 段配置 <code>github_token</code>（或通过环境变量 <code>GITHUB_ACCESS_TOKEN</code> 注入）。
+            当前后端尚未检测到可用的 GitHub 发布凭证。请确保已安装 <code>funread[publish]</code>，后端会自动复用
+            <code>funsecret</code> 中 <code>fundrive/github/access_token</code>（亦可在
+            <code>config.toml</code> 的 <code>[publish]</code> 段配置 <code>github_token</code>）。
           </n-alert>
 
           <div class="action-bar">
