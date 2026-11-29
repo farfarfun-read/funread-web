@@ -1,6 +1,6 @@
 {
   "name": "@farfarfun/funread-web",
-  "version": "1.2.12",
+  "version": "1.2.14",
   "description": "funread B 端源采集与管理台（/admin），运行时反代 /api 到 funread-api",
   "type": "module",
   "license": "MIT",
