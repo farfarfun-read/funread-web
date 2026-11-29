@@ -1,12 +1,11 @@
 {
-  "name": "funread",
+  "name": "funread 管理",
   "short_name": "funread",
-  "description": "Legado 书源与订阅源的阅读端",
+  "description": "FunRead B 端书源采集与管理台",
   "lang": "zh-CN",
-  "start_url": "/web",
-  "scope": "/web",
+  "start_url": "/admin",
+  "scope": "/admin",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#0b0c10",
   "theme_color": "#0b0c10",
   "icons": [

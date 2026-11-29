@@ -26,7 +26,7 @@ export function safeExternalUrl(raw: string | null | undefined): string {
 }
 
 /** 仅允许站内相对跳转路径，拦截 `//evil.com` 或外链开放重定向。 */
-export function safeInternalNext(raw: unknown, fallback = "/web"): string {
+export function safeInternalNext(raw: unknown, fallback = "/admin/sources"): string {
   const text = String(raw || "").trim();
   return text.startsWith("/") && !text.startsWith("//") ? text : fallback;
 }

@@ -151,14 +151,14 @@ describe("reverse proxy", () => {
 });
 
 describe("static serving", () => {
-  it("redirects / to the reader, not the admin console", async () => {
+  it("redirects / to the B-side admin console", async () => {
     const response = await fetchText(url("/"));
     assert.equal(response.status, 302);
     assert.equal(response.headers.location, APP_BASES[0]);
-    assert.equal(APP_BASES[0], "/web");
+    assert.equal(APP_BASES[0], "/admin");
   });
 
-  for (const route of ["/web", "/web/search", "/web/book/abc", "/admin", "/admin/sources"]) {
+  for (const route of ["/admin", "/admin/sources", "/admin/pool", "/admin/users", "/admin/login"]) {
     it(`serves index.html for the client route ${route}`, async () => {
       const response = await fetchText(url(route));
       assert.equal(response.status, 200);
@@ -176,22 +176,23 @@ describe("static serving", () => {
   it("pins fingerprinted assets but not index.html", async () => {
     const asset = await fetchText(url("/assets/app.js"));
     assert.match(asset.headers["cache-control"], /immutable/);
-    const page = await fetchText(url("/web"));
+    const page = await fetchText(url("/admin"));
     assert.equal(page.headers["cache-control"], "no-cache");
   });
 
   it("404s a path outside every known base", async () => {
     assert.equal((await fetchText(url("/nope"))).status, 404);
+    assert.equal((await fetchText(url("/web"))).status, 404);
   });
 
   it("rejects non-GET on a static path", async () => {
-    const response = await fetchText(url("/web"), { method: "DELETE" });
+    const response = await fetchText(url("/admin"), { method: "DELETE" });
     assert.equal(response.status, 405);
     assert.equal(response.headers.allow, "GET, HEAD");
   });
 
   it("refuses to escape the build root", async () => {
-    for (const attempt of ["/../../etc/passwd", "/web/../../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd"]) {
+    for (const attempt of ["/../../etc/passwd", "/admin/../../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd"]) {
       const response = await fetchText(url(attempt));
       assert.ok(response.status === 403 || response.status === 404, `${attempt} -> ${response.status}`);
       assert.ok(!response.body.includes("root:"), attempt);
@@ -227,17 +228,17 @@ describe("static serving", () => {
   });
 
   it("supports ETag 304 Not Modified and HEAD", async () => {
-    const first = await fetchText(url("/web"));
+    const first = await fetchText(url("/admin"));
     assert.equal(first.status, 200);
     assert.ok(first.headers.etag);
 
-    const second = await fetchText(url("/web"), {
+    const second = await fetchText(url("/admin"), {
       headers: { "If-None-Match": first.headers.etag },
     });
     assert.equal(second.status, 304);
     assert.equal(second.body, "");
 
-    const head = await fetchText(url("/web"), { method: "HEAD" });
+    const head = await fetchText(url("/admin"), { method: "HEAD" });
     assert.equal(head.status, 200);
     assert.equal(head.body, "");
     assert.equal(head.headers["x-content-type-options"], "nosniff");
@@ -256,7 +257,7 @@ describe("static serving", () => {
     try {
       const base = `http://127.0.0.1:${isolated.address().port}`;
       assert.equal((await fetchText(`${base}/readyz`)).status, 503);
-      assert.equal((await fetchText(`${base}/web`)).status, 503);
+      assert.equal((await fetchText(`${base}/admin`)).status, 503);
     } finally {
       await new Promise((resolve) => isolated.close(resolve));
       fs.rmSync(empty, { recursive: true, force: true });

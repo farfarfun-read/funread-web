@@ -1,22 +1,31 @@
 <script setup lang="ts">
-/** B 端独立外壳，避免阅读端下载管理表格。 */
+/** B 端采集与管理台外壳。 */
 import {
-  BookOutline,
   CloudUploadOutline,
   LayersOutline,
+  LogOutOutline,
   MoonOutline,
   PeopleOutline,
   SunnyOutline,
 } from "@vicons/ionicons5";
 import { darkTheme, dateZhCN, zhCN } from "naive-ui";
 import { computed } from "vue";
+import { useRouter } from "vue-router";
 
+import { useAuth } from "../composables/useAuth";
 import { useNaiveThemeOverrides } from "../composables/useNaiveTheme";
 import { useTheme } from "../composables/useTheme";
 
+const router = useRouter();
+const auth = useAuth();
 const { dark, toggle } = useTheme();
 const theme = computed(() => (dark.value ? darkTheme : null));
 const themeOverrides = useNaiveThemeOverrides(dark);
+
+async function logout() {
+  await auth.logout();
+  await router.replace({ name: "admin-login" });
+}
 </script>
 
 <template>
@@ -45,7 +54,16 @@ const themeOverrides = useNaiveThemeOverrides(dark);
               </RouterLink>
             </nav>
             <div class="admin-sidebar__footer">
-              <RouterLink to="/web" class="admin-nav__item admin-reader-link" title="阅读端" aria-label="阅读端"><n-icon size="18"><BookOutline /></n-icon><span>阅读端</span></RouterLink>
+              <n-button
+                quaternary
+                class="admin-logout-btn"
+                title="退出登录"
+                aria-label="退出登录"
+                @click="logout"
+              >
+                <template #icon><n-icon size="18"><LogOutOutline /></n-icon></template>
+                <span>{{ auth.username.value || "退出" }}</span>
+              </n-button>
               <n-button quaternary circle :aria-label="dark ? '切换到浅色主题' : '切换到深色主题'" :title="dark ? '浅色主题' : '深色主题'" @click="toggle">
                 <template #icon><n-icon><SunnyOutline v-if="dark" /><MoonOutline v-else /></n-icon></template>
               </n-button>
@@ -145,7 +163,14 @@ const themeOverrides = useNaiveThemeOverrides(dark);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 4px;
   margin-top: auto;
+}
+
+.admin-logout-btn {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .admin-content {
@@ -168,8 +193,7 @@ const themeOverrides = useNaiveThemeOverrides(dark);
   .admin-nav { display: flex; overflow-x: auto; }
   .admin-nav__item { flex: none; }
   .admin-sidebar__footer { position: absolute; top: 8px; right: 12px; gap: 4px; margin: 0; }
-  .admin-reader-link { width: 40px; min-height: 40px; justify-content: center; padding: 0; }
-  .admin-reader-link span { display: none; }
+  .admin-logout-btn span { display: none; }
   .admin-content { padding: 20px 16px 48px; }
 }
 </style>

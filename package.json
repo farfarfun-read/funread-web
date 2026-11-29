@@ -1,7 +1,7 @@
 {
   "name": "@farfarfun/funread-web",
   "version": "1.2.11",
-  "description": "funread 前端服务：/admin 采集源管理端与 /web 阅读端，运行时反代 /api 到 funread-api",
+  "description": "funread B 端源采集与管理台（/admin），运行时反代 /api 到 funread-api",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -25,7 +25,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "build:packaged": "vue-tsc -b && vite build --mode packaged --outDir dist-packaged",
     "preview": "vite preview",
     "shots": "node scripts/shots.mjs",
     "check:contract": "node scripts/check-api-contract.mjs",

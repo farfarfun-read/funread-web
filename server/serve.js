@@ -1,14 +1,9 @@
 /**
- * The funread-web production server.
+ * The funread-web production server (B-side admin console).
  *
  * It does two things, not one:
- *   - serves the Vite build output for /admin and /web (SPA fallback per base)
+ *   - serves the Vite build output for /admin (SPA fallback per base)
  *   - reverse-proxies /api/** and /healthz to funread-api
- *
- * The proxy is not optional. Without it the browser would talk to funread-api
- * directly and hit CORS -- and funread-api deliberately has no CORS middleware,
- * because opening the backend to arbitrary origins is a worse answer than
- * same-origin proxying.
  *
  * Node standard library only: no express, no http-proxy.
  */
@@ -22,7 +17,7 @@ import zlib from "node:zlib";
 import { PROXY_PREFIXES } from "./config.js";
 
 /** Base paths the SPA owns. `/` redirects to the first one. */
-export const APP_BASES = ["/web", "/admin"];
+export const APP_BASES = ["/admin"];
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -238,7 +233,7 @@ export function createRequestHandler({ root, backend }) {
       return;
     }
 
-    // 3. Bare root goes to the reader, not the admin console.
+    // 3. Bare root goes to the B-side admin console.
     if (pathname === "/") {
       send(response, 302, "", { Location: APP_BASES[0] });
       return;
