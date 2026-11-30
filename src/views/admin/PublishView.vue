@@ -25,7 +25,7 @@ const loading = ref(false);
 const error = ref("");
 
 const qrTarget = ref<"raw" | "funread" | "legado">("raw");
-const maxItemsPerPart = ref(200);
+const maxItemsPerPart = ref(500);
 const forcePublish = ref(false);
 const cleanupLegacy = ref(false);
 const starting = ref(false);
@@ -122,7 +122,7 @@ async function startPublish() {
     const accepted = await api.startPublishSnapshot({
       force: forcePublish.value,
       cleanup_legacy: cleanupLegacy.value,
-      max_items_per_part: maxItemsPerPart.value || 200,
+      max_items_per_part: maxItemsPerPart.value || 500,
     });
     sessionStorage.setItem(TASK_STORAGE_KEY, accepted.task_id);
     progress.value = {
@@ -264,8 +264,8 @@ onBeforeUnmount(stopPoll);
                 v-model:value="maxItemsPerPart"
                 size="small"
                 :min="20"
-                :max="500"
-                :step="20"
+                :max="2000"
+                :step="50"
                 :disabled="running"
                 class="part-input"
               />
