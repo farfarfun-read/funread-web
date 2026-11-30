@@ -50,28 +50,28 @@ const YCKCEO_PRESETS: TemplatePreset[] = [
     url: "https://www.yckceo.com/yuedu/shuyuan/json/id/{id}.json",
     source_type: "book",
     increment_start: 0,
-    increment_stop: 7808,
+    increment_stop: 8193,
   },
   {
     label: "源仓库·书源合集",
     url: "https://www.yckceo.com/yuedu/shuyuans/json/id/{id}.json",
     source_type: "book",
     increment_start: 0,
-    increment_stop: 1268,
+    increment_stop: 1355,
   },
   {
     label: "源仓库·订阅源",
     url: "https://www.yckceo.com/yuedu/rss/json/id/{id}.json",
     source_type: "rss",
     increment_start: 0,
-    increment_stop: 884,
+    increment_stop: 944,
   },
   {
     label: "源仓库·订阅合集",
     url: "https://www.yckceo.com/yuedu/rsss/json/id/{id}.json",
     source_type: "rss",
     increment_start: 0,
-    increment_stop: 200,
+    increment_stop: 213,
   },
 ];
 
@@ -1185,7 +1185,7 @@ onMounted(async () => {
           </n-form-item>
         </div>
         <n-text depth="3" class="hint">
-          两阶段策略：每次采集默认先从结束 ID 向上追新（遇到连续空洞自动早停并推进上界），再倒序向起始 ID 回刷历史，支持断点续刷。
+          两阶段策略：先从结束 ID 追新、再倒序回刷历史（支持断点续刷）。针对源仓库（yckceo.com）会自动从列表页发现真实存活 ID，跳过已删空洞并启用防限流温和限速。
         </n-text>
       </div>
 
