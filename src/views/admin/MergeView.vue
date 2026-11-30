@@ -123,6 +123,25 @@ const mergedCandidates = computed(() =>
 const rejectedCandidates = computed(() =>
   (detail.value?.candidates ?? []).filter((c) => c.status === "rejected"),
 );
+const diffFieldSet = computed(() => new Set(detail.value?.diff_fields ?? []));
+const matrixFields = computed(() => {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const field of detail.value?.diff_fields ?? []) {
+    if (!seen.has(field)) {
+      seen.add(field);
+      ordered.push(field);
+    }
+  }
+  const masterPreviews = detail.value?.master?.field_previews ?? {};
+  for (const field of Object.keys(masterPreviews)) {
+    if (!seen.has(field)) {
+      seen.add(field);
+      ordered.push(field);
+    }
+  }
+  return ordered;
+});
 
 async function loadQueue() {
   loading.value = true;
@@ -565,6 +584,20 @@ function getFieldTooltip(cand: MergeCandidate, field: string): string {
   return formatFieldValue(cand.rules?.[field]);
 }
 
+function getMasterFieldPreview(field: string): string {
+  const pre = detail.value?.master?.field_previews?.[field];
+  if (!pre) return "";
+  return pre.length > 96 ? `${pre.slice(0, 96)}…` : pre;
+}
+
+function getMasterFieldTooltip(field: string): string {
+  return detail.value?.master?.field_previews?.[field] || "";
+}
+
+function hasMasterField(field: string): boolean {
+  return Boolean(detail.value?.master?.field_previews?.[field]);
+}
+
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -907,7 +940,7 @@ onBeforeUnmount(() => {
       @update:page-size="(next: number) => { pageSize = next; reloadQueue(); }"
     />
 
-    <n-drawer v-model:show="drawerOpen" :width="1080" placement="right" class="merge-drawer">
+    <n-drawer v-model:show="drawerOpen" width="min(1240px, 94vw)" placement="right" class="merge-drawer">
       <n-drawer-content
         :title="detail ? `合并工作台 · ${detail.source.name} (#${detail.source.url_id})` : '合并工作台'"
         closable
@@ -1073,30 +1106,81 @@ onBeforeUnmount(() => {
               <pre v-if="masterJsonExpanded" class="cand-json">{{ masterJsonText }}</pre>
             </section>
 
-            <!-- 字段级 Diff 对比矩阵 -->
-            <section v-if="detail.diff_fields.length && activeCandidates.length >= 2" class="diff-box">
-              <h3 class="section-title">核心差异字段对比（共 {{ detail.diff_fields.length }} 项）</h3>
+            <!-- 字段级 Diff 对比矩阵（首行固定 + 首列字段固定 + 第二列主源固定） -->
+            <section v-if="matrixFields.length && activeCandidates.length >= 1" class="diff-box">
+              <h3 class="section-title">
+                字段对比矩阵（共 {{ matrixFields.length }} 项 · 差异 {{ detail.diff_fields.length }} 项）
+              </h3>
               <div class="diff-scroll">
                 <table class="diff-table">
                   <thead>
                     <tr>
                       <th class="diff-table__key">字段</th>
-                      <th v-for="cand in activeCandidates" :key="cand.id">
+                      <th class="diff-table__master">
+                        <span>主源（Master）</span>
+                        <n-tag
+                          v-if="detail.master"
+                          size="tiny"
+                          type="info"
+                          :bordered="false"
+                          style="margin-left: 4px"
+                        >
+                          已固定
+                        </n-tag>
+                        <n-tag v-else size="tiny" :bordered="false" style="margin-left: 4px">
+                          未抽取
+                        </n-tag>
+                      </th>
+                      <th v-for="cand in activeCandidates" :key="cand.id" class="diff-table__cand">
                         #{{ cand.id }}
                         <n-tag v-if="cand.is_active" size="tiny" type="info" :bordered="false">生效</n-tag>
                         <n-tag v-else-if="cand.probe_ok === true" size="tiny" type="success" :bordered="false">通过</n-tag>
+                        <n-tag v-if="cand.is_delta" size="tiny" :bordered="false" style="margin-left: 2px">增量</n-tag>
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="field in detail.diff_fields" :key="field">
-                      <td class="diff-table__key"><code>{{ field }}</code></td>
+                    <tr v-for="field in matrixFields" :key="field">
+                      <td class="diff-table__key">
+                        <div class="diff-key-cell">
+                          <code>{{ field }}</code>
+                          <n-tag
+                            v-if="diffFieldSet.has(field)"
+                            size="tiny"
+                            type="warning"
+                            :bordered="false"
+                          >
+                            差异
+                          </n-tag>
+                          <n-tag v-else size="tiny" type="success" :bordered="false">统一</n-tag>
+                        </div>
+                      </td>
+                      <td
+                        class="diff-table__master"
+                        :title="getMasterFieldTooltip(field)"
+                      >
+                        <code v-if="hasMasterField(field)" class="diff-val">
+                          {{ getMasterFieldPreview(field) }}
+                        </code>
+                        <span v-else class="diff-muted">
+                          {{ detail.master ? "待收敛" : "尚未抽取" }}
+                        </span>
+                      </td>
                       <td
                         v-for="cand in activeCandidates"
                         :key="`${field}-${cand.id}`"
+                        class="diff-table__cand"
                         :title="getFieldTooltip(cand, field)"
                       >
-                        <code class="diff-val">{{ getFieldPreview(cand, field) }}</code>
+                        <code
+                          v-if="getFieldPreview(cand, field) !== '—'"
+                          class="diff-val"
+                        >{{ getFieldPreview(cand, field) }}</code>
+                        <span
+                          v-else-if="cand.is_delta && hasMasterField(field)"
+                          class="diff-inherit"
+                        >↳ 继承主源</span>
+                        <span v-else class="diff-muted">—</span>
                       </td>
                     </tr>
                   </tbody>
@@ -1435,15 +1519,20 @@ onBeforeUnmount(() => {
 }
 
 .diff-scroll {
+  position: relative;
   max-width: 100%;
-  overflow-x: auto;
+  max-height: 480px;
+  overflow: auto;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
+  background: var(--surface-raised);
 }
 
 .diff-table {
-  width: 100%;
-  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 12px;
 }
 
@@ -1454,21 +1543,74 @@ onBeforeUnmount(() => {
   vertical-align: top;
   border-bottom: 1px solid var(--border-subtle);
   border-right: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
 }
 
-.diff-table th {
+.diff-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   background: var(--surface-sunken);
   white-space: nowrap;
 }
 
 .diff-table__key {
-  width: 140px;
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  width: 156px;
+  min-width: 156px;
+  max-width: 156px;
   white-space: nowrap;
-  background: var(--surface-sunken);
+  background: var(--surface-sunken) !important;
+}
+
+.diff-table thead th.diff-table__key {
+  z-index: 6;
+}
+
+.diff-table__master {
+  position: sticky;
+  left: 156px;
+  z-index: 3;
+  width: 230px;
+  min-width: 230px;
+  max-width: 230px;
+  background: var(--surface-raised) !important;
+  box-shadow: 3px 0 8px -3px rgba(0, 0, 0, 0.14);
+}
+
+.diff-table thead th.diff-table__master {
+  z-index: 6;
+  background: var(--surface-sunken) !important;
+}
+
+.diff-table__cand {
+  min-width: 200px;
+  max-width: 260px;
+}
+
+.diff-key-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .diff-val {
   word-break: break-all;
+}
+
+.diff-inherit {
+  font-size: 11px;
+  color: var(--accent);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.diff-muted {
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .cand-grid {
