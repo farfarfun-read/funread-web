@@ -39,6 +39,8 @@ const CONSOLIDATE_TASK_STORAGE_KEY = "funread.merge.consolidateTaskId";
 const CONSOLIDATE_FIELD_OPTIONS = [
   { label: "站名清洗", value: "name" },
   { label: "假冲突归一", value: "metadata" },
+  { label: "搜索 URI 归一", value: "search_url" },
+  { label: "请求头/UA 归一", value: "header" },
   { label: "发现页统一合并", value: "explore" },
   { label: "去广告正则合并", value: "replace_regex" },
   { label: "共识字段上提", value: "consensus" },
