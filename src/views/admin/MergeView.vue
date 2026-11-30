@@ -24,6 +24,7 @@ import { api } from "../../api/client";
 import type {
   AiMergeOut,
   AutoMergeProgress,
+  ConsolidateSiteOut,
   MergeCandidate,
   MergeQueueItem,
   MergeQueuePage,
@@ -33,6 +34,15 @@ import type {
 import { formatTime, fromNow } from "../../utils/display";
 
 const AUTO_TASK_STORAGE_KEY = "funread.merge.autoTaskId";
+const CONSOLIDATE_TASK_STORAGE_KEY = "funread.merge.consolidateTaskId";
+
+const CONSOLIDATE_FIELD_OPTIONS = [
+  { label: "站名清洗", value: "name" },
+  { label: "假冲突归一", value: "metadata" },
+  { label: "发现页统一合并", value: "explore" },
+  { label: "去广告正则合并", value: "replace_regex" },
+  { label: "共识字段上提", value: "consensus" },
+];
 
 const message = useMessage();
 
@@ -59,12 +69,24 @@ const autoStarting = ref(false);
 const autoProgress = ref<AutoMergeProgress | null>(null);
 let autoPollTimer: ReturnType<typeof setTimeout> | null = null;
 
+// 批量主源字段收敛状态
+const consolidateLimit = ref(500);
+const consolidateFields = ref<string[]>(CONSOLIDATE_FIELD_OPTIONS.map((o) => o.value));
+const consolidateStarting = ref(false);
+const consolidateProgress = ref<AutoMergeProgress | null>(null);
+let consolidatePollTimer: ReturnType<typeof setTimeout> | null = null;
+
 // 合并工作台抽屉状态
 const drawerOpen = ref(false);
 const detailLoading = ref(false);
 const detail = ref<MergeSiteDetail | null>(null);
 const raceKeyword = ref("斗破");
 const racing = ref(false);
+const consolidatingSite = ref(false);
+const consolidateSiteResult = ref<ConsolidateSiteOut | null>(null);
+const masterJsonExpanded = ref(false);
+const masterJsonLoading = ref(false);
+const masterJsonText = shallowRef("");
 const aiMerging = ref(false);
 const aiResult = ref<AiMergeOut | null>(null);
 const busyId = ref<number | null>(null);
@@ -83,9 +105,20 @@ const autoPercent = computed(() => {
   return Math.min(100, Math.round((prog.done / prog.total) * 100));
 });
 
+const consolidateRunning = computed(() => consolidateProgress.value?.state === "running");
+const consolidatePercent = computed(() => {
+  const prog = consolidateProgress.value;
+  if (!prog) return 0;
+  if (prog.total <= 0) return prog.state === "done" ? 100 : 0;
+  return Math.min(100, Math.round((prog.done / prog.total) * 100));
+});
+
 const summary = computed(() => queuePage.value?.summary);
 const activeCandidates = computed(() =>
-  (detail.value?.candidates ?? []).filter((c) => c.status !== "rejected"),
+  (detail.value?.candidates ?? []).filter((c) => c.status !== "rejected" && c.status !== "merged"),
+);
+const mergedCandidates = computed(() =>
+  (detail.value?.candidates ?? []).filter((c) => c.status === "merged"),
 );
 const rejectedCandidates = computed(() =>
   (detail.value?.candidates ?? []).filter((c) => c.status === "rejected"),
@@ -118,6 +151,73 @@ function stopAutoPoll() {
   if (autoPollTimer !== null) {
     clearTimeout(autoPollTimer);
     autoPollTimer = null;
+  }
+}
+
+function stopConsolidatePoll() {
+  if (consolidatePollTimer !== null) {
+    clearTimeout(consolidatePollTimer);
+    consolidatePollTimer = null;
+  }
+}
+
+async function pollConsolidateTask(taskId: string) {
+  stopConsolidatePoll();
+  try {
+    const prog = await api.batchConsolidateProgress(taskId);
+    consolidateProgress.value = prog;
+    if (prog.state === "running") {
+      consolidatePollTimer = setTimeout(() => void pollConsolidateTask(taskId), 1200);
+    } else {
+      sessionStorage.removeItem(CONSOLIDATE_TASK_STORAGE_KEY);
+      await loadQueue();
+      if (prog.state === "done") {
+        message.success(`批量主源字段收敛完成：${prog.detail || `已处理 ${prog.done} 站`}`);
+      } else if (prog.state === "error") {
+        message.error(`批量主源字段收敛异常：${prog.detail || "任务中断"}`);
+      }
+    }
+  } catch {
+    sessionStorage.removeItem(CONSOLIDATE_TASK_STORAGE_KEY);
+    consolidateProgress.value = null;
+  }
+}
+
+async function startBatchConsolidate() {
+  if (consolidateStarting.value || consolidateRunning.value) return;
+  if (!consolidateFields.value.length) {
+    message.warning("请至少勾选一项要抽取合并的字段");
+    return;
+  }
+  consolidateStarting.value = true;
+  try {
+    const accepted = await api.startBatchConsolidate({
+      source_type: sourceType.value,
+      limit: consolidateLimit.value || 500,
+      fields: consolidateFields.value,
+      dry_run: false,
+      apply_to_active: true,
+    });
+    if (accepted.queued === 0) {
+      message.info("当前没有待收敛的多版本冲突站点");
+      consolidateProgress.value = null;
+      return;
+    }
+    sessionStorage.setItem(CONSOLIDATE_TASK_STORAGE_KEY, accepted.task_id);
+    consolidateProgress.value = {
+      task_id: accepted.task_id,
+      state: "running",
+      total: accepted.queued,
+      done: 0,
+      failed: 0,
+      detail: "正在逐站抽取主源、合并发现页并清理冗余副源…",
+    };
+    message.info(`已启动 ${accepted.queued} 个冲突站点的后台主源字段收敛`);
+    void pollConsolidateTask(accepted.task_id);
+  } catch (reason) {
+    message.error(reason instanceof Error ? reason.message : "启动批量字段收敛失败");
+  } finally {
+    consolidateStarting.value = false;
   }
 }
 
@@ -191,6 +291,9 @@ async function openWorkbench(item: MergeQueueItem) {
   detailLoading.value = true;
   detail.value = null;
   aiResult.value = null;
+  consolidateSiteResult.value = null;
+  masterJsonExpanded.value = false;
+  masterJsonText.value = "";
   expandedJsonIds.value = new Set();
   loadingJsonIds.value = new Set();
   candidateJsonCache.value = {};
@@ -202,6 +305,61 @@ async function openWorkbench(item: MergeQueueItem) {
   } finally {
     detailLoading.value = false;
   }
+}
+
+async function runSiteConsolidate() {
+  if (!detail.value || consolidatingSite.value) return;
+  consolidatingSite.value = true;
+  consolidateSiteResult.value = null;
+  try {
+    const res = await api.consolidateMergeSite(
+      detail.value.source.source_type,
+      detail.value.source.url_id,
+      {
+        fields: consolidateFields.value.length ? consolidateFields.value : undefined,
+        dry_run: false,
+        apply_to_active: true,
+      },
+    );
+    consolidateSiteResult.value = res;
+    masterJsonExpanded.value = false;
+    masterJsonText.value = "";
+    candidateJsonCache.value = {};
+    expandedJsonIds.value = new Set();
+    const saved = formatBytes(res.saved_bytes) || "0 B";
+    message.success(
+      `主源抽取完成：候选 ${res.before_candidates} → ${res.after_candidates}（淘汰 ${res.eliminated_count}），释放 ${saved}`,
+    );
+    await Promise.all([refreshDetail(), loadQueue()]);
+  } catch (reason) {
+    message.error(reason instanceof Error ? reason.message : "逐字段抽取主源失败");
+  } finally {
+    consolidatingSite.value = false;
+  }
+}
+
+async function toggleMasterJson() {
+  if (!detail.value) return;
+  if (masterJsonExpanded.value) {
+    masterJsonExpanded.value = false;
+    return;
+  }
+  if (!masterJsonText.value) {
+    masterJsonLoading.value = true;
+    try {
+      const res = await api.mergeSiteMasterRules(
+        detail.value.source.source_type,
+        detail.value.source.url_id,
+      );
+      masterJsonText.value = JSON.stringify(res.master_json, null, 2);
+    } catch (reason) {
+      message.error(reason instanceof Error ? reason.message : "加载主源 JSON 失败");
+      return;
+    } finally {
+      masterJsonLoading.value = false;
+    }
+  }
+  masterJsonExpanded.value = true;
 }
 
 async function refreshDetail() {
@@ -513,9 +671,16 @@ onMounted(() => {
   if (savedTaskId) {
     void pollAutoTask(savedTaskId);
   }
+  const savedConsId = sessionStorage.getItem(CONSOLIDATE_TASK_STORAGE_KEY);
+  if (savedConsId) {
+    void pollConsolidateTask(savedConsId);
+  }
 });
 
-onBeforeUnmount(stopAutoPoll);
+onBeforeUnmount(() => {
+  stopAutoPoll();
+  stopConsolidatePoll();
+});
 </script>
 
 <template>
@@ -639,6 +804,74 @@ onBeforeUnmount(stopAutoPoll);
       </div>
     </div>
 
+    <!-- 后台一键批量主源逐字段抽取合并条 -->
+    <div class="auto-bar">
+      <div class="auto-bar__controls">
+        <span class="auto-bar__label">主源字段收敛</span>
+        <n-input-number
+          v-model:value="consolidateLimit"
+          size="small"
+          :min="1"
+          :max="10000"
+          :step="100"
+          :disabled="consolidateRunning"
+          class="auto-bar__limit"
+        />
+        <n-checkbox-group v-model:value="consolidateFields" :disabled="consolidateRunning">
+          <n-space :size="10">
+            <n-checkbox
+              v-for="opt in CONSOLIDATE_FIELD_OPTIONS"
+              :key="opt.value"
+              :value="opt.value"
+              :label="opt.label"
+            />
+          </n-space>
+        </n-checkbox-group>
+        <n-button
+          size="small"
+          type="info"
+          secondary
+          :loading="consolidateStarting || consolidateRunning"
+          :disabled="(summary?.conflict_sites ?? 0) === 0 && !consolidateRunning"
+          @click="startBatchConsolidate"
+        >
+          <template #icon><n-icon :component="GitMergeOutline" /></template>
+          {{ consolidateRunning ? "主源抽取收敛中…" : "一键批量主源收敛" }}
+        </n-button>
+      </div>
+      <div v-if="consolidateProgress" class="auto-bar__progress">
+        <div class="auto-bar__progress-head">
+          <span>
+            进度 {{ consolidateProgress.done }} / {{ consolidateProgress.total }}
+            <template v-if="consolidateProgress.detail">
+              · {{ consolidateProgress.detail }}
+            </template>
+          </span>
+          <n-button
+            v-if="!consolidateRunning"
+            size="tiny"
+            quaternary
+            @click="consolidateProgress = null"
+          >
+            关闭
+          </n-button>
+        </div>
+        <n-progress
+          type="line"
+          :percentage="consolidatePercent"
+          :processing="consolidateRunning"
+          :status="
+            consolidateProgress.state === 'error'
+              ? 'error'
+              : consolidateProgress.state === 'done'
+                ? 'success'
+                : 'default'
+          "
+          :show-indicator="false"
+        />
+      </div>
+    </div>
+
     <n-alert v-if="error" type="error" :show-icon="false">{{ error }}</n-alert>
 
     <div class="table-scroll">
@@ -712,6 +945,17 @@ onBeforeUnmount(stopAutoPoll);
                   placeholder="赛马关键词"
                   class="race-keyword"
                 />
+                <n-button
+                  size="small"
+                  type="info"
+                  secondary
+                  :loading="consolidatingSite"
+                  :disabled="activeCandidates.length < 1 || racing"
+                  @click="runSiteConsolidate"
+                >
+                  <template #icon><n-icon :component="GitMergeOutline" /></template>
+                  逐字段抽取主源
+                </n-button>
                 <n-button size="small" type="primary" :loading="racing" @click="runRace">
                   <template #icon><n-icon :component="FlashOutline" /></template>
                   L1 并发赛马测试
@@ -773,6 +1017,62 @@ onBeforeUnmount(stopAutoPoll);
               </div>
             </n-alert>
 
+            <n-alert
+              v-if="consolidateSiteResult"
+              type="success"
+              closable
+              class="ai-alert"
+              :title="`主源逐字段收敛完成：候选 ${consolidateSiteResult.before_candidates} → ${consolidateSiteResult.after_candidates}（淘汰 ${consolidateSiteResult.eliminated_count} 条），释放 ${formatBytes(consolidateSiteResult.saved_bytes) || '0 B'}`"
+              @close="consolidateSiteResult = null"
+            >
+              <div class="ai-alert__body">
+                <div v-for="rep in consolidateSiteResult.field_reports" :key="rep.field">
+                  <strong>{{ rep.field }}：</strong>{{ rep.detail }}
+                </div>
+              </div>
+            </n-alert>
+
+            <!-- 站点主源底图（Master Base）卡片 -->
+            <section v-if="detail.master" class="master-card">
+              <div class="master-card__head">
+                <div class="cand-card__title">
+                  <strong>站点主源底图（Master）</strong>
+                  <n-tag size="tiny" type="info" :bordered="false">
+                    已合并 {{ detail.master.consolidated_fields.length }} 个字段
+                  </n-tag>
+                  <n-tag size="tiny" :bordered="false">
+                    {{ formatBytes(detail.master.master_bytes) }}
+                    <template v-if="detail.master.explore_bytes">
+                      · 发现 {{ formatBytes(detail.master.explore_bytes) }}
+                    </template>
+                  </n-tag>
+                </div>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :loading="masterJsonLoading"
+                  @click="toggleMasterJson"
+                >
+                  <template #icon><n-icon :component="CodeSlashOutline" /></template>
+                  {{ masterJsonExpanded ? "收起主源 JSON" : "查看主源 JSON" }}
+                </n-button>
+              </div>
+              <div class="master-card__fields">
+                <n-tag
+                  v-for="field in detail.master.consolidated_fields.slice(0, 14)"
+                  :key="field"
+                  size="tiny"
+                  :bordered="false"
+                >
+                  {{ field }}
+                </n-tag>
+                <n-text v-if="detail.master.consolidated_fields.length > 14" depth="3">
+                  +{{ detail.master.consolidated_fields.length - 14 }}
+                </n-text>
+              </div>
+              <pre v-if="masterJsonExpanded" class="cand-json">{{ masterJsonText }}</pre>
+            </section>
+
             <!-- 字段级 Diff 对比矩阵 -->
             <section v-if="detail.diff_fields.length && activeCandidates.length >= 2" class="diff-box">
               <h3 class="section-title">核心差异字段对比（共 {{ detail.diff_fields.length }} 项）</h3>
@@ -821,6 +1121,7 @@ onBeforeUnmount(stopAutoPoll);
                     </div>
                     <n-space :size="4">
                       <n-tag v-if="cand.is_active" size="tiny" type="info" :bordered="false">当前生效</n-tag>
+                      <n-tag v-if="cand.is_delta" size="tiny" type="success" :bordered="false">增量副源</n-tag>
                       <n-tag size="tiny" :bordered="false">{{ cand.origin_label || "collect" }}</n-tag>
                       <n-tag v-if="cand.has_explore" size="tiny" type="info" :bordered="false">可浏览</n-tag>
                       <n-tag v-if="cand.needs_js" size="tiny" type="warning" :bordered="false">需 JS</n-tag>
@@ -900,6 +1201,19 @@ onBeforeUnmount(stopAutoPoll);
                     candidateJsonCache[cand.id] || ""
                   }}</pre>
                 </article>
+              </div>
+            </section>
+
+            <section v-if="mergedCandidates.length" class="rejected-section">
+              <h3 class="section-title">已吸收归档副源（{{ mergedCandidates.length }}）</h3>
+              <div class="rejected-list">
+                <div v-for="cand in mergedCandidates.slice(0, 12)" :key="cand.id" class="rejected-row">
+                  <span>#{{ cand.id }} · {{ cand.name || "已吸收" }}（{{ cand.origin_label || "collect" }}）</span>
+                  <n-tag size="tiny" type="success" :bordered="false">已并入主源</n-tag>
+                </div>
+                <n-text v-if="mergedCandidates.length > 12" depth="3" style="font-size: 12px">
+                  还有 {{ mergedCandidates.length - 12 }} 条已归档副源已省略展示
+                </n-text>
               </div>
             </section>
 
@@ -1235,6 +1549,30 @@ onBeforeUnmount(stopAutoPoll);
 
 .rejected-section {
   margin-top: 20px;
+}
+
+.master-card {
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--accent-soft);
+  border-radius: 10px;
+}
+
+.master-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.master-card__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .rejected-list {

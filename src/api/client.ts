@@ -3,7 +3,9 @@ import type {
   AiMergeOut,
   AutoMergeAccepted,
   AutoMergeProgress,
+  BatchConsolidateAccepted,
   CollectReport,
+  ConsolidateSiteOut,
   DeviceToken,
   DeviceTokenCreated,
   ManagedUser,
@@ -13,6 +15,7 @@ import type {
   MergeQueuePage,
   MergeRaceOut,
   MergeSiteDetail,
+  MergeSiteMasterRules,
   PoolDebugResult,
   PoolImportResult,
   PoolOptimizeResult,
@@ -251,6 +254,31 @@ export const api = {
     request<MergeSiteDetail>(`/merge/${source_type}/${url_id}`, {
       params: { include_rules: false },
     }),
+  mergeSiteMasterRules: (source_type: SourceType, url_id: number) =>
+    request<MergeSiteMasterRules>(`/merge/${source_type}/${url_id}/master/rules`),
+  consolidateMergeSite: (
+    source_type: SourceType,
+    url_id: number,
+    payload: { fields?: string[]; dry_run?: boolean; apply_to_active?: boolean } = {},
+  ) =>
+    request<ConsolidateSiteOut>(`/merge/${source_type}/${url_id}/consolidate`, {
+      method: "POST",
+      timeoutMs: 60_000,
+      ...json(payload),
+    }),
+  startBatchConsolidate: (payload: {
+    source_type?: SourceType;
+    limit?: number;
+    fields?: string[];
+    dry_run?: boolean;
+    apply_to_active?: boolean;
+  }) =>
+    request<BatchConsolidateAccepted>("/merge/consolidate/batch", {
+      method: "POST",
+      ...json(payload),
+    }),
+  batchConsolidateProgress: (task_id: string) =>
+    request<AutoMergeProgress>(`/merge/consolidate/${task_id}`),
   mergeCandidateRules: (candidate_id: number) =>
     request<MergeCandidateRules>(`/merge/candidates/${candidate_id}/rules`),
   raceMergeSite: (

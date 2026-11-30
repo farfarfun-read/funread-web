@@ -292,6 +292,7 @@ export interface MergeCandidate {
   probe_error: string;
   probed_at: string;
   created_at: string;
+  is_delta?: boolean;
   rules: Record<string, unknown>;
   field_previews?: Record<string, string>;
   rules_bytes?: number;
@@ -303,9 +304,59 @@ export interface MergeCandidateRules {
   source_type: SourceType;
   url_id: number;
   semantic_md5: string;
+  is_delta?: boolean;
   rules: Record<string, unknown>;
+  delta_rules?: Record<string, unknown>;
   rules_bytes: number;
   explore_bytes: number;
+}
+
+export interface MergeSiteMaster {
+  source_type: SourceType;
+  url_id: number;
+  consolidated_fields: string[];
+  source_count: number;
+  master_bytes: number;
+  explore_bytes: number;
+  updated_at: string;
+  field_previews?: Record<string, string>;
+}
+
+export interface MergeSiteMasterRules {
+  source_type: SourceType;
+  url_id: number;
+  consolidated_fields: string[];
+  master_json: Record<string, unknown>;
+  master_bytes: number;
+}
+
+export interface FieldConsolidationReport {
+  field: string;
+  hoisted: boolean;
+  cleared_candidates: number;
+  detail: string;
+}
+
+export interface ConsolidateSiteOut {
+  source_type: SourceType;
+  url_id: number;
+  dry_run: boolean;
+  before_candidates: number;
+  after_candidates: number;
+  eliminated_count: number;
+  before_bytes: number;
+  after_bytes: number;
+  master_bytes: number;
+  saved_bytes: number;
+  master_fields: string[];
+  explore_items: number;
+  master_name: string;
+  field_reports: FieldConsolidationReport[];
+}
+
+export interface BatchConsolidateAccepted {
+  task_id: string;
+  queued: number;
 }
 
 export interface MergeSiteActive {
@@ -324,6 +375,7 @@ export interface MergeSiteActive {
 
 export interface MergeSiteDetail {
   source: MergeSiteActive;
+  master?: MergeSiteMaster | null;
   diff_fields: string[];
   candidates: MergeCandidate[];
 }
