@@ -1,11 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="FunRead">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254" role="img" aria-label="funread logo">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#105FFA"/>
-      <stop offset="100%" stop-color="#2435C8"/>
+    <linearGradient id="background" x1="130" y1="1100" x2="1010" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#120534" />
+      <stop offset=".36" stop-color="#301589" />
+      <stop offset=".7" stop-color="#121bdc" />
+      <stop offset="1" stop-color="#1061fa" />
     </linearGradient>
-  </defs>
-  <rect width="192" height="192" rx="44" fill="url(#bg)"/>
-  <path d="M54 46h84a8 8 0 0 1 8 8v16a8 8 0 0 1-8 8H84v18h44a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8H84v20a8 8 0 0 1-8 8H62a8 8 0 0 1-8-8V54a8 8 0 0 1 8-8z" fill="#FFFFFF"/>
-  <circle cx="132" cy="136" r="14" fill="#93C5FD"/>
-</svg>
+    <radialGradient id="sky" cx="1040" cy="170" r="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2674ff" stop-opacity=".92" />
+      <stop offset=".5" stop-color="#0821ee" stop-opacity=".32" />
+      <stop offset="1" stop-color="#0821ee" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="left-shade" cx="60" cy="770" r="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#290c83" stop-opacity=".55" />
+      <stop offset="1" stop-color="#290c83" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="left-blue" cx="190" cy="240" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2813dd" stop-opacity=".35" />
+      <stop offset="1" stop-color="#2813dd" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="bottom-shade" cx="640" cy="1200" r="780" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#12052c" stop-opacity=".4" />
+      <stop offset="1" stop-color="#12052c" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="upper" x1="324" y1="647" x2="843" y2="205" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7890fb" />
+      <stop offset=".43" stop-color="#d9dcfc" />
+      <stop offset=".8" stop-color="#eeeffe" />
+      <stop offset="1" stop-color="#ffffff" />
+    </linearGradient>
+    <linearGradient id="face" x1="332" y1="805" x2="907" y2="507" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1538fa" />
+      <stop offset=".47" stop-color="#7294ff" />
+      <stop offset="1" stop-color="#bdd9ff" />
+    </linearGradient>
+    <linearGradient id="foot" x1="337" y1="1020" x2="591" y2="744" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2389f5" />
+      <stop offset=".45" stop-color="#0f25fc" />
+      <stop offset="1" stop-color="#1806d7" />
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="54" y="54" width="1146" height="1146" rx="310" />
+    </clipPath>
+  <filter id="motif-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#120534" flood-opacity="0.40" /></filter></defs>
+  <g clip-path="url(#tile)">
+    <rect x="54" y="54" width="1146" height="1146" fill="url(#background)" />
+    <rect x="54" y="54" width="1146" height="1146" fill="url(#sky)" />
+    <rect x="54" y="54" width="1146" height="1146" fill="url(#left-shade)" />
+    <rect x="54" y="54" width="1146" height="1146" fill="url(#left-blue)" />
+    <rect x="54" y="54" width="1146" height="1146" fill="url(#bottom-shade)" />
+  </g>
+  <path id="upper-shape" fill="url(#upper)" d="M 350 486 C 354 339 460 228 597 228 H 894 C 937 228 959 250 959 291 C 959 381 890 444 791 452 C 727 458 659 454 594 455 C 482 456 393 533 337 663 Z" />
+  <path id="face-shape" fill="url(#face)" d="M 337 655 C 384 578 478 539 596 532 H 808 C 884 532 932 573 932 637 C 932 713 878 756 802 762 L 604 765 V 865 C 604 962 548 1028 447 1028 H 420 C 355 1028 317 995 320 935 Z" />
+  <path id="foot-shape" fill="url(#foot)" d="M 320 935 C 357 840 463 768 604 765 V 865 C 604 962 548 1028 447 1028 H 420 C 355 1028 317 995 320 935 Z" />
+  <path id="eyes" fill="none" stroke="#1f0c65" stroke-width="22" stroke-linecap="round" d="M 622 654 C 637 615 673 613 699 652 M 776 652 C 791 614 827 613 852 650" />
+<g filter="url(#motif-shadow)" transform="translate(876,940) scale(0.50) translate(-512,-512)"><path d="M 512 770 C 443 720 355 700 236 700 V 284 C 355 284 443 304 512 354 C 581 304 669 284 788 284 V 700 C 669 700 581 720 512 770 Z M 512 354 V 770" fill="none" stroke="#ffffff" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" /></g></svg>
