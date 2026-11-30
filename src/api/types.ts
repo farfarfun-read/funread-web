@@ -293,6 +293,19 @@ export interface MergeCandidate {
   probed_at: string;
   created_at: string;
   rules: Record<string, unknown>;
+  field_previews?: Record<string, string>;
+  rules_bytes?: number;
+  explore_bytes?: number;
+}
+
+export interface MergeCandidateRules {
+  id: number;
+  source_type: SourceType;
+  url_id: number;
+  semantic_md5: string;
+  rules: Record<string, unknown>;
+  rules_bytes: number;
+  explore_bytes: number;
 }
 
 export interface MergeSiteActive {

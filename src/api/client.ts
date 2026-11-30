@@ -8,6 +8,7 @@ import type {
   DeviceTokenCreated,
   ManagedUser,
   MergeCandidate,
+  MergeCandidateRules,
   MergeCapabilities,
   MergeQueuePage,
   MergeRaceOut,
@@ -247,7 +248,11 @@ export const api = {
     offset?: number;
   }) => request<MergeQueuePage>("/merge/queue", { params }),
   mergeSiteDetail: (source_type: SourceType, url_id: number) =>
-    request<MergeSiteDetail>(`/merge/${source_type}/${url_id}`),
+    request<MergeSiteDetail>(`/merge/${source_type}/${url_id}`, {
+      params: { include_rules: false },
+    }),
+  mergeCandidateRules: (candidate_id: number) =>
+    request<MergeCandidateRules>(`/merge/candidates/${candidate_id}/rules`),
   raceMergeSite: (
     source_type: SourceType,
     url_id: number,
@@ -265,6 +270,7 @@ export const api = {
   ) =>
     request<MergeSiteDetail>(`/merge/${source_type}/${url_id}/promote`, {
       method: "POST",
+      params: { include_rules: false },
       ...json(payload),
     }),
   safeMergeSite: (

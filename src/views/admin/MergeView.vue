@@ -18,7 +18,7 @@ import {
 } from "@vicons/ionicons5";
 import type { DataTableColumns } from "naive-ui";
 import { NButton, NIcon, NSpace, NTag, NText, useMessage } from "naive-ui";
-import { computed, h, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 
 import { api } from "../../api/client";
 import type {
@@ -72,6 +72,8 @@ const locking = ref(false);
 const verifyBeforeMerge = ref(true);
 const lockOnPromote = ref(true);
 const expandedJsonIds = ref<Set<number>>(new Set());
+const loadingJsonIds = ref<Set<number>>(new Set());
+const candidateJsonCache = shallowRef<Record<number, string>>({});
 
 const autoRunning = computed(() => autoProgress.value?.state === "running");
 const autoPercent = computed(() => {
@@ -190,6 +192,8 @@ async function openWorkbench(item: MergeQueueItem) {
   detail.value = null;
   aiResult.value = null;
   expandedJsonIds.value = new Set();
+  loadingJsonIds.value = new Set();
+  candidateJsonCache.value = {};
   try {
     detail.value = await api.mergeSiteDetail(item.source_type, item.url_id);
   } catch (reason) {
@@ -342,10 +346,42 @@ async function rejectCandidate(cand: MergeCandidate) {
   }
 }
 
-function toggleJson(id: number) {
+async function toggleJson(cand: MergeCandidate) {
+  const id = cand.id;
   const next = new Set(expandedJsonIds.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
+  if (next.has(id)) {
+    next.delete(id);
+    expandedJsonIds.value = next;
+    return;
+  }
+  if (!(id in candidateJsonCache.value)) {
+    const hasInlineRules = cand.rules && Object.keys(cand.rules).length > 0;
+    if (hasInlineRules) {
+      candidateJsonCache.value = {
+        ...candidateJsonCache.value,
+        [id]: JSON.stringify(cand.rules, null, 2),
+      };
+    } else {
+      const loadingNext = new Set(loadingJsonIds.value);
+      loadingNext.add(id);
+      loadingJsonIds.value = loadingNext;
+      try {
+        const res = await api.mergeCandidateRules(id);
+        candidateJsonCache.value = {
+          ...candidateJsonCache.value,
+          [id]: JSON.stringify(res.rules, null, 2),
+        };
+      } catch (reason) {
+        message.error(reason instanceof Error ? reason.message : "加载候选 JSON 失败");
+        return;
+      } finally {
+        const doneLoading = new Set(loadingJsonIds.value);
+        doneLoading.delete(id);
+        loadingJsonIds.value = doneLoading;
+      }
+    }
+  }
+  next.add(id);
   expandedJsonIds.value = next;
 }
 
@@ -354,6 +390,28 @@ function formatFieldValue(value: unknown): string {
   if (typeof value === "string") return value.length > 96 ? `${value.slice(0, 96)}…` : value;
   const serialized = JSON.stringify(value);
   return serialized.length > 96 ? `${serialized.slice(0, 96)}…` : serialized;
+}
+
+function getFieldPreview(cand: MergeCandidate, field: string): string {
+  const pre = cand.field_previews?.[field];
+  if (pre !== undefined) {
+    if (!pre) return "—";
+    return pre.length > 96 ? `${pre.slice(0, 96)}…` : pre;
+  }
+  return formatFieldValue(cand.rules?.[field]);
+}
+
+function getFieldTooltip(cand: MergeCandidate, field: string): string {
+  const pre = cand.field_previews?.[field];
+  if (pre) return pre;
+  return formatFieldValue(cand.rules?.[field]);
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
 const columns = computed<DataTableColumns<MergeQueueItem>>(() => [
@@ -736,9 +794,9 @@ onBeforeUnmount(stopAutoPoll);
                       <td
                         v-for="cand in activeCandidates"
                         :key="`${field}-${cand.id}`"
-                        :title="JSON.stringify(cand.rules[field], null, 2)"
+                        :title="getFieldTooltip(cand, field)"
                       >
-                        <code class="diff-val">{{ formatFieldValue(cand.rules[field]) }}</code>
+                        <code class="diff-val">{{ getFieldPreview(cand, field) }}</code>
                       </td>
                     </tr>
                   </tbody>
@@ -766,6 +824,12 @@ onBeforeUnmount(stopAutoPoll);
                       <n-tag size="tiny" :bordered="false">{{ cand.origin_label || "collect" }}</n-tag>
                       <n-tag v-if="cand.has_explore" size="tiny" type="info" :bordered="false">可浏览</n-tag>
                       <n-tag v-if="cand.needs_js" size="tiny" type="warning" :bordered="false">需 JS</n-tag>
+                      <n-tag v-if="cand.rules_bytes" size="tiny" :bordered="false">
+                        {{ formatBytes(cand.rules_bytes) }}
+                        <template v-if="cand.explore_bytes">
+                          · 发现 {{ formatBytes(cand.explore_bytes) }}
+                        </template>
+                      </n-tag>
                     </n-space>
                   </div>
 
@@ -811,7 +875,12 @@ onBeforeUnmount(stopAutoPoll);
                       <template #icon><n-icon :component="SparklesOutline" /></template>
                       L2 补全合并
                     </n-button>
-                    <n-button size="tiny" quaternary @click="toggleJson(cand.id)">
+                    <n-button
+                      size="tiny"
+                      quaternary
+                      :loading="loadingJsonIds.has(cand.id)"
+                      @click="toggleJson(cand)"
+                    >
                       <template #icon><n-icon :component="CodeSlashOutline" /></template>
                       {{ expandedJsonIds.has(cand.id) ? "收起 JSON" : "查看 JSON" }}
                     </n-button>
@@ -828,7 +897,7 @@ onBeforeUnmount(stopAutoPoll);
                   </div>
 
                   <pre v-if="expandedJsonIds.has(cand.id)" class="cand-json">{{
-                    JSON.stringify(cand.rules, null, 2)
+                    candidateJsonCache[cand.id] || ""
                   }}</pre>
                 </article>
               </div>
