@@ -344,7 +344,12 @@ export const api = {
     request<MergeCandidate>(`/merge/candidates/${candidate_id}/reject`, { method: "POST" }),
 
   // -------------------------------------------------------------- 发布中心（B 端）
-  publishPreview: () => request<PublishPreview>("/publish/preview"),
+  publishPreview: (max_items_per_part?: number) => {
+    const qs = new URLSearchParams();
+    if (max_items_per_part) qs.set("max_items_per_part", String(max_items_per_part));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<PublishPreview>(`/publish/preview${suffix}`);
+  },
   startPublishSnapshot: (payload: {
     force?: boolean;
     cleanup_legacy?: boolean;

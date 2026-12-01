@@ -25,7 +25,7 @@ const loading = ref(false);
 const error = ref("");
 
 const qrTarget = ref<"raw" | "funread" | "legado">("raw");
-const maxItemsPerPart = ref(500);
+const maxItemsPerPart = ref(1000);
 const forcePublish = ref(false);
 const cleanupLegacy = ref(false);
 const starting = ref(false);
@@ -78,7 +78,7 @@ async function loadPreview() {
   loading.value = true;
   error.value = "";
   try {
-    preview.value = await api.publishPreview();
+    preview.value = await api.publishPreview(maxItemsPerPart.value || 1000);
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : "加载发布预览失败";
   } finally {
@@ -122,7 +122,7 @@ async function startPublish() {
     const accepted = await api.startPublishSnapshot({
       force: forcePublish.value,
       cleanup_legacy: cleanupLegacy.value,
-      max_items_per_part: maxItemsPerPart.value || 500,
+      max_items_per_part: maxItemsPerPart.value || 1000,
     });
     sessionStorage.setItem(TASK_STORAGE_KEY, accepted.task_id);
     progress.value = {
@@ -265,7 +265,7 @@ onBeforeUnmount(stopPoll);
                 size="small"
                 :min="20"
                 :max="2000"
-                :step="50"
+                :step="100"
                 :disabled="running"
                 class="part-input"
               />
@@ -313,7 +313,7 @@ onBeforeUnmount(stopPoll);
           <div class="section-head">
             <h3>待发布源分桶预览</h3>
             <span class="section-sub">
-              已启用书源 {{ preview.total_book_sources }} 条 · 已启用订阅源 {{ preview.total_rss_sources }} 条（按质量分降序分片，单片 ≤ 1.5 MB）
+              已启用书源 {{ preview.total_book_sources }} 条 · 已启用订阅源 {{ preview.total_rss_sources }} 条（按质量分降序分片，默认 1000 条/片、上限 2000 条，且单片 &lt; 5 MB）
             </span>
           </div>
           <div class="bucket-grid">
