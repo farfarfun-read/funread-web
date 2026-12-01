@@ -145,21 +145,30 @@ const matrixFields = computed(() => {
   return ordered;
 });
 
+let queueLoadVersion = 0;
+let mergeDisposed = false;
+let consolidatePollErrors = 0;
+let autoPollErrors = 0;
+
 async function loadQueue() {
+  const version = ++queueLoadVersion;
   loading.value = true;
   error.value = "";
   try {
-    queuePage.value = await api.mergeQueue({
+    const res = await api.mergeQueue({
       source_type: sourceType.value,
       q: keyword.value.trim(),
       only_conflicts: onlyConflicts.value,
       limit: pageSize.value,
       offset: (pageNo.value - 1) * pageSize.value,
     });
+    if (version !== queueLoadVersion) return;
+    queuePage.value = res;
   } catch (reason) {
+    if (version !== queueLoadVersion) return;
     error.value = reason instanceof Error ? reason.message : "加载合并队列失败";
   } finally {
-    loading.value = false;
+    if (version === queueLoadVersion) loading.value = false;
   }
 }
 
@@ -184,8 +193,11 @@ function stopConsolidatePoll() {
 
 async function pollConsolidateTask(taskId: string) {
   stopConsolidatePoll();
+  if (mergeDisposed) return;
   try {
     const prog = await api.batchConsolidateProgress(taskId);
+    if (mergeDisposed) return;
+    consolidatePollErrors = 0;
     consolidateProgress.value = prog;
     if (prog.state === "running") {
       consolidatePollTimer = setTimeout(() => void pollConsolidateTask(taskId), 1200);
@@ -199,6 +211,15 @@ async function pollConsolidateTask(taskId: string) {
       }
     }
   } catch {
+    if (mergeDisposed) return;
+    consolidatePollErrors += 1;
+    if (consolidatePollErrors <= 3) {
+      consolidatePollTimer = setTimeout(
+        () => void pollConsolidateTask(taskId),
+        1200 * consolidatePollErrors,
+      );
+      return;
+    }
     sessionStorage.removeItem(CONSOLIDATE_TASK_STORAGE_KEY);
     consolidateProgress.value = null;
   }
@@ -244,8 +265,11 @@ async function startBatchConsolidate() {
 
 async function pollAutoTask(taskId: string) {
   stopAutoPoll();
+  if (mergeDisposed) return;
   try {
     const prog = await api.autoMergeProgress(taskId);
+    if (mergeDisposed) return;
+    autoPollErrors = 0;
     autoProgress.value = prog;
     if (prog.state === "running") {
       autoPollTimer = setTimeout(() => void pollAutoTask(taskId), 1500);
@@ -259,6 +283,12 @@ async function pollAutoTask(taskId: string) {
       }
     }
   } catch {
+    if (mergeDisposed) return;
+    autoPollErrors += 1;
+    if (autoPollErrors <= 3) {
+      autoPollTimer = setTimeout(() => void pollAutoTask(taskId), 1500 * autoPollErrors);
+      return;
+    }
     sessionStorage.removeItem(AUTO_TASK_STORAGE_KEY);
     autoProgress.value = null;
   }
@@ -713,6 +743,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  mergeDisposed = true;
   stopAutoPoll();
   stopConsolidatePoll();
 });

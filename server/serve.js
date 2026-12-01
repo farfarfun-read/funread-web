@@ -92,12 +92,20 @@ function proxy(request, response, backend) {
       method: request.method,
       path: request.url,
       headers,
+      timeout: 60_000,
     },
     (upstreamResponse) => {
       response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
       upstreamResponse.pipe(response);
     },
   );
+
+  upstream.on("timeout", () => {
+    if (!upstream.destroyed) upstream.destroy(new Error("upstream timeout"));
+    if (!response.destroyed && !response.writableEnded && !response.headersSent) {
+      send(response, 504, `backend ${backend} timed out\n`);
+    }
+  });
 
   // 客户端提前断开时立刻销毁上游连接，避免慢搜索/长查询在后端继续空跑
   const abortUpstream = () => {

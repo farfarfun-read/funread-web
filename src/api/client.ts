@@ -77,21 +77,24 @@ function query(params?: Params): string {
 
 type RequestOptions = RequestInit & { params?: Params; timeoutMs?: number };
 
+const DEFAULT_TIMEOUT_MS = 30_000;
+
 async function request<T>(path: string, init?: RequestOptions): Promise<T> {
   const { params, timeoutMs, signal, ...rest } = init ?? {};
   const headers: Record<string, string> = { "Content-Type": "application/json" };
 
+  const effectiveTimeoutMs = timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : timeoutMs;
   let controller: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let effectiveSignal = signal;
-  if (timeoutMs && timeoutMs > 0) {
+  if (effectiveTimeoutMs > 0) {
     controller = new AbortController();
     effectiveSignal = controller.signal;
     if (signal) {
       if (signal.aborted) controller.abort(signal.reason);
       else signal.addEventListener("abort", () => controller?.abort(signal.reason), { once: true });
     }
-    timer = setTimeout(() => controller?.abort(new Error("请求超时")), timeoutMs);
+    timer = setTimeout(() => controller?.abort(new Error("请求超时")), effectiveTimeoutMs);
   }
 
   let response: Response;
@@ -344,16 +347,19 @@ export const api = {
     request<MergeCandidate>(`/merge/candidates/${candidate_id}/reject`, { method: "POST" }),
 
   // -------------------------------------------------------------- 发布中心（B 端）
-  publishPreview: (max_items_per_part?: number) => {
-    const qs = new URLSearchParams();
-    if (max_items_per_part) qs.set("max_items_per_part", String(max_items_per_part));
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return request<PublishPreview>(`/publish/preview${suffix}`);
-  },
+  publishPreview: (params?: { max_items_per_part?: number; exclude_failed?: boolean }) =>
+    request<PublishPreview>("/publish/preview", {
+      params: {
+        max_items_per_part: params?.max_items_per_part,
+        exclude_failed: params?.exclude_failed,
+      },
+      timeoutMs: 60_000,
+    }),
   startPublishSnapshot: (payload: {
     force?: boolean;
     cleanup_legacy?: boolean;
     max_items_per_part?: number;
+    exclude_failed?: boolean;
   } = {}) => request<PublishTaskAccepted>("/publish/snapshot", { method: "POST", ...json(payload) }),
   publishTaskProgress: (task_id: string) =>
     request<PublishTaskProgress>(`/publish/tasks/${task_id}`),

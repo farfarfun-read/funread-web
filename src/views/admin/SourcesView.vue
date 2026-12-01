@@ -26,6 +26,7 @@ import {
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api } from "../../api/client";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import type {
   IncrementalCollectMode,
   Source,
@@ -236,10 +237,16 @@ function clearSavedCollectTask(): void {
   }
 }
 
+let collectDisposed = false;
+let collectPollErrors = 0;
+
 async function pollCollectTask(taskId: string, sourceId: number, label: string): Promise<void> {
   stopCollectPoll();
+  if (collectDisposed) return;
   try {
     const progress = await api.sourceCollectProgress(taskId);
+    if (collectDisposed) return;
+    collectPollErrors = 0;
     collectTask.value = { taskId, sourceId, label, progress };
     if (progress.state === "running") {
       collectPollTimer = setTimeout(() => void pollCollectTask(taskId, sourceId, label), 900);
@@ -258,6 +265,15 @@ async function pollCollectTask(taskId: string, sourceId: number, label: string):
       void refresh();
     }
   } catch {
+    if (collectDisposed) return;
+    collectPollErrors += 1;
+    if (collectPollErrors <= 3) {
+      collectPollTimer = setTimeout(
+        () => void pollCollectTask(taskId, sourceId, label),
+        900 * collectPollErrors,
+      );
+      return;
+    }
     clearSavedCollectTask();
     collectTask.value = null;
   }
@@ -269,7 +285,10 @@ function dismissCollectBanner(): void {
   collectTask.value = null;
 }
 
+const isMobile = useMediaQuery("(max-width: 700px)");
+
 onBeforeUnmount(() => {
+  collectDisposed = true;
   if (searchTimer !== undefined) window.clearTimeout(searchTimer);
   stopCollectPoll();
 });
@@ -1050,7 +1069,7 @@ onMounted(async () => {
       </n-space>
     </div>
 
-    <div class="table-scroll">
+    <div v-if="!isMobile" class="table-scroll">
       <n-data-table
         remote
         striped
@@ -1075,7 +1094,7 @@ onMounted(async () => {
       </n-data-table>
     </div>
 
-    <div v-if="!loading && items.length" class="mobile-source-list">
+    <div v-else-if="!loading && items.length" class="mobile-source-list">
       <n-checkbox :checked="allSelected" :indeterminate="partlySelected" @update:checked="toggleAll">
         选择当前页
       </n-checkbox>

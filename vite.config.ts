@@ -31,7 +31,6 @@ export default defineConfig(({ mode }) => {
               if (id.includes("/vue/") || id.includes("@vue/")) return "vue-vendor";
               return undefined;
             }
-            if (id.includes("/src/views/admin/")) return "admin";
             return undefined;
           },
         },

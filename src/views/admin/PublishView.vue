@@ -26,11 +26,14 @@ const error = ref("");
 
 const qrTarget = ref<"raw" | "funread" | "legado">("raw");
 const maxItemsPerPart = ref(1000);
+const excludeFailed = ref(true);
 const forcePublish = ref(false);
 const cleanupLegacy = ref(false);
 const starting = ref(false);
 const progress = ref<PublishTaskProgress | null>(null);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let disposed = false;
+let pollErrors = 0;
 
 const running = computed(() => progress.value?.state === "running");
 const percent = computed(() => {
@@ -78,7 +81,10 @@ async function loadPreview() {
   loading.value = true;
   error.value = "";
   try {
-    preview.value = await api.publishPreview(maxItemsPerPart.value || 1000);
+    preview.value = await api.publishPreview({
+      max_items_per_part: maxItemsPerPart.value || 1000,
+      exclude_failed: excludeFailed.value,
+    });
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : "加载发布预览失败";
   } finally {
@@ -95,8 +101,11 @@ function stopPoll() {
 
 async function pollTask(taskId: string) {
   stopPoll();
+  if (disposed) return;
   try {
     const prog = await api.publishTaskProgress(taskId);
+    if (disposed) return;
+    pollErrors = 0;
     progress.value = prog;
     if (prog.state === "running") {
       pollTimer = setTimeout(() => void pollTask(taskId), 1500);
@@ -110,6 +119,12 @@ async function pollTask(taskId: string) {
       }
     }
   } catch {
+    if (disposed) return;
+    pollErrors += 1;
+    if (pollErrors <= 3) {
+      pollTimer = setTimeout(() => void pollTask(taskId), 1500 * pollErrors);
+      return;
+    }
     sessionStorage.removeItem(TASK_STORAGE_KEY);
     progress.value = null;
   }
@@ -123,7 +138,9 @@ async function startPublish() {
       force: forcePublish.value,
       cleanup_legacy: cleanupLegacy.value,
       max_items_per_part: maxItemsPerPart.value || 1000,
+      exclude_failed: excludeFailed.value,
     });
+    pollErrors = 0;
     sessionStorage.setItem(TASK_STORAGE_KEY, accepted.task_id);
     progress.value = {
       task_id: accepted.task_id,
@@ -150,7 +167,10 @@ onMounted(() => {
   }
 });
 
-onBeforeUnmount(stopPoll);
+onBeforeUnmount(() => {
+  disposed = true;
+  stopPoll();
+});
 </script>
 
 <template>
@@ -269,6 +289,9 @@ onBeforeUnmount(stopPoll);
                 :disabled="running"
                 class="part-input"
               />
+              <n-checkbox v-model:checked="excludeFailed" :disabled="running" @update:checked="loadPreview">
+                剔除实测失败死源
+              </n-checkbox>
               <n-checkbox v-model:checked="forcePublish" :disabled="running">
                 强制全量覆盖（忽略 SHA256 增量对比）
               </n-checkbox>

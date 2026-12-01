@@ -22,10 +22,12 @@ import type { PoolPage, PoolRules, PoolSource, SourceTestProgress, SourceType } 
 import PoolDebugModal from "../../components/admin/PoolDebugModal.vue";
 import PoolImportModal from "../../components/admin/PoolImportModal.vue";
 import PoolRuleEditorModal from "../../components/admin/PoolRuleEditorModal.vue";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { formatTime, fromNow } from "../../utils/display";
 
 const message = useMessage();
 const route = useRoute();
+const isMobile = useMediaQuery("(max-width: 540px)");
 
 const page = ref<PoolPage | null>(null);
 const loading = ref(false);
@@ -259,6 +261,8 @@ async function testAll() {
   }
 }
 
+const pollErrorCounts = new Map<string, number>();
+
 function pollTest() {
   window.clearTimeout(testTimer);
   const generation = pollGeneration;
@@ -268,6 +272,7 @@ function pollTest() {
       try {
         const progress = await api.testProgress(task.task_id);
         if (generation !== pollGeneration) return;
+        pollErrorCounts.delete(task.task_id);
         Object.assign(task, progress);
         if (progress.state === "running") continue;
         finished.add(task.task_id);
@@ -276,6 +281,10 @@ function pollTest() {
         else message.success(`测试完成：${progress.done - progress.failed} 个可用，${progress.failed} 个失败`);
       } catch {
         if (generation !== pollGeneration) return;
+        const errs = (pollErrorCounts.get(task.task_id) ?? 0) + 1;
+        pollErrorCounts.set(task.task_id, errs);
+        if (errs <= 3) continue;
+        pollErrorCounts.delete(task.task_id);
         finished.add(task.task_id);
         message.error("测试进度获取失败");
       }
@@ -283,7 +292,7 @@ function pollTest() {
     testing.value = testing.value.filter((task) => !finished.has(task.task_id));
     rememberTests();
     if (finished.size) await load();
-    if (testing.value.length) pollTest();
+    if (testing.value.length && generation === pollGeneration) pollTest();
   }, TEST_POLL_MS);
 }
 
@@ -315,13 +324,19 @@ async function resetScores() {
   }
 }
 
-onUnmounted(() => window.clearTimeout(testTimer));
+onUnmounted(() => {
+  pollGeneration += 1;
+  window.clearTimeout(testTimer);
+});
+
+let loadVersion = 0;
 
 async function load() {
+  const version = ++loadVersion;
   loading.value = true;
   error.value = "";
   try {
-    page.value = await api.pool({
+    const res = await api.pool({
       source_type: sourceType.value,
       state: state.value,
       sort: sort.value,
@@ -329,10 +344,13 @@ async function load() {
       limit: pageSize.value,
       offset: (pageNo.value - 1) * pageSize.value,
     });
+    if (version !== loadVersion) return;
+    page.value = res;
   } catch (reason) {
+    if (version !== loadVersion) return;
     error.value = reason instanceof Error ? reason.message : "加载失败";
   } finally {
-    loading.value = false;
+    if (version === loadVersion) loading.value = false;
   }
 }
 
@@ -684,7 +702,7 @@ onMounted(() => {
 
     <n-alert v-if="error" type="error" :title="error" class="alert" />
 
-    <div class="table-scroll">
+    <div v-if="!isMobile" class="table-scroll">
       <n-data-table
         :columns="columns"
         :data="page?.items ?? []"
@@ -699,7 +717,7 @@ onMounted(() => {
       />
     </div>
 
-    <div v-if="page?.items.length" class="mobile-pool-list">
+    <div v-else-if="page?.items.length" class="mobile-pool-list">
       <n-checkbox :checked="allVisibleSelected" :indeterminate="partlyVisibleSelected" @update:checked="toggleVisible">选择当前页</n-checkbox>
       <article v-for="item in page.items" :key="item.url_id" class="mobile-pool">
         <div class="mobile-pool__head">
